@@ -313,3 +313,93 @@ def test_malformed_otlp_fields_fail_with_actionable_safe_errors(
     assert f"[{error_code}]" in message
     assert location_fragment in message
     assert "Fix:" in message
+
+
+def _genai_span(span_id: str, name: str, offset_ms: int, attributes: list[object]) -> object:
+    start_ns = 1_767_225_600_000_000_000 + offset_ms * 1_000_000
+    return {
+        "traceId": _TRACE_ID,
+        "spanId": span_id,
+        "name": name,
+        "kind": 1,
+        "startTimeUnixNano": str(start_ns),
+        "endTimeUnixNano": str(start_ns + 1_000_000),
+        "attributes": attributes,
+        "status": {"code": 1},
+    }
+
+
+def test_genai_semconv_attributes_set_operation_type_component_and_agent(
+    tmp_path: Path,
+) -> None:
+    # Arrange: spans shaped like Google ADK output (all SpanKind INTERNAL).
+    spans = [
+        _genai_span(
+            "3333333333333331",
+            "invoke_agent planner",
+            0,
+            [
+                _attribute("gen_ai.operation.name", "stringValue", "invoke_agent"),
+                _attribute("gen_ai.agent.name", "stringValue", "planner"),
+            ],
+        ),
+        _genai_span(
+            "3333333333333332",
+            "generate_content demo-model",
+            2,
+            [
+                _attribute("gen_ai.operation.name", "stringValue", "generate_content"),
+                _attribute("gen_ai.agent.name", "stringValue", "planner"),
+                _attribute("gen_ai.request.model", "stringValue", "demo-model"),
+            ],
+        ),
+        _genai_span(
+            "3333333333333333",
+            "execute_tool lookup",
+            4,
+            [
+                _attribute("gen_ai.operation.name", "stringValue", "execute_tool"),
+                _attribute("gen_ai.tool.name", "stringValue", "lookup"),
+            ],
+        ),
+        _genai_span(
+            "3333333333333334",
+            "invoke_workflow planner",
+            6,
+            [_attribute("gen_ai.operation.name", "stringValue", "invoke_workflow")],
+        ),
+        _genai_span(
+            "3333333333333335",
+            "custom step",
+            8,
+            [_attribute("gen_ai.operation.name", "stringValue", "unknown_operation")],
+        ),
+        _genai_span(
+            "3333333333333336",
+            "openinference wins",
+            10,
+            [
+                _attribute("gen_ai.operation.name", "stringValue", "chat"),
+                _attribute("openinference.span.kind", "stringValue", "TOOL"),
+            ],
+        ),
+    ]
+    payload = {
+        "resourceSpans": [{"resource": {"attributes": []}, "scopeSpans": [{"spans": spans}]}]
+    }
+    input_path = tmp_path / "genai-semconv.json"
+    _write_payload(input_path, payload)
+
+    # Act
+    dataset = validate_file(input_path, input_format="otlp-json")
+
+    # Assert
+    mapped = [(e.operation_type, e.component, e.metadata.get("agent")) for e in dataset.events]
+    assert mapped == [
+        ("agent", "planner", "planner"),
+        ("llm", "generate_content demo-model", "planner"),
+        ("tool", "lookup", None),
+        ("chain", "invoke_workflow planner", None),
+        ("internal", "custom step", None),
+        ("tool", "openinference wins", None),
+    ]

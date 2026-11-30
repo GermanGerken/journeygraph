@@ -19,6 +19,15 @@ changes may occur in minor versions, but they must be called out with migration 
   checked against a local TrustGraph 3.0.0rc7 deployment. The example changes no package
   behavior.
 
+### Changed
+
+- The OTLP importers read OpenTelemetry GenAI attributes: `gen_ai.operation.name` sets
+  `operation_type` for its well-known values (for example `execute_tool` → `tool`,
+  `invoke_agent` → `agent`), `gen_ai.tool.name` and, on agent spans, `gen_ai.agent.name` fill
+  `component`, and `gen_ai.agent.name` fills metadata `agent`. Traces from frameworks such as
+  Google ADK, which mark every span INTERNAL, no longer import as all `internal`.
+  `openinference.span.kind` still takes precedence.
+
 ## [0.3.0] - 2026-11-08
 
 ### Added

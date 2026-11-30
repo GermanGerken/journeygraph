@@ -38,6 +38,17 @@ _OPENINFERENCE_KINDS = frozenset(
         "PROMPT",
     }
 )
+# Well-known `gen_ai.operation.name` values from the OpenTelemetry GenAI semantic conventions.
+_GENAI_OPERATION_TYPES = {
+    "chat": "llm",
+    "generate_content": "llm",
+    "text_completion": "llm",
+    "embeddings": "embedding",
+    "execute_tool": "tool",
+    "create_agent": "agent",
+    "invoke_agent": "agent",
+    "invoke_workflow": "chain",
+}
 
 
 def _format_error(code: str, location: str, message: str, hint: str) -> FormatError:
@@ -273,11 +284,24 @@ def _record_from_span(
 
     span_attributes = _attributes(span.get("attributes", []), f"{location}.attributes")
     oi_kind = span_attributes.get("openinference.span.kind")
-    operation_type = _KIND_NAMES[kind]
+    genai_operation = span_attributes.get("gen_ai.operation.name")
+    genai_type = (
+        _GENAI_OPERATION_TYPES.get(genai_operation.casefold())
+        if isinstance(genai_operation, str)
+        else None
+    )
+    operation_type = genai_type or _KIND_NAMES[kind]
     if isinstance(oi_kind, str) and oi_kind.upper() in _OPENINFERENCE_KINDS:
         operation_type = oi_kind.casefold()
+    genai_component_keys = (
+        ("gen_ai.tool.name", "gen_ai.agent.name")
+        if genai_type == "agent"
+        else ("gen_ai.tool.name",)
+    )
     component = (
-        _first_string(span_attributes, ("tool.name", "agent.name", "llm.model_name")) or name
+        _first_string(span_attributes, ("tool.name", "agent.name", "llm.model_name"))
+        or _first_string(span_attributes, genai_component_keys)
+        or name
     )
 
     status_object = _as_object(span.get("status", {}), f"{location}.status")
@@ -298,7 +322,7 @@ def _record_from_span(
         ("service", resource_attributes.get("service.name")),
         ("environment", resource_attributes.get("deployment.environment.name")),
         ("model", _first_string(span_attributes, ("gen_ai.request.model", "llm.model_name"))),
-        ("agent", span_attributes.get("agent.name")),
+        ("agent", span_attributes.get("agent.name", span_attributes.get("gen_ai.agent.name"))),
         ("cohort", span_attributes.get("journeygraph.cohort")),
     )
     metadata: dict[str, object] = {
