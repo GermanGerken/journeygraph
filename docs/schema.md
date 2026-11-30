@@ -282,7 +282,9 @@ The following selected attributes refine the mapping:
 | Attribute | Use |
 | --- | --- |
 | `openinference.span.kind` | Overrides `operation_type` only for `LLM`, `EMBEDDING`, `CHAIN`, `RETRIEVER`, `RERANKER`, `TOOL`, `AGENT`, `GUARDRAIL`, `EVALUATOR`, or `PROMPT`. |
-| `tool.name`, `agent.name`, `llm.model_name` | First available value becomes `component`; otherwise the span name is used. |
+| `gen_ai.operation.name` | Sets `operation_type` for the OpenTelemetry GenAI values `chat`, `generate_content`, and `text_completion` (`llm`), `embeddings` (`embedding`), `execute_tool` (`tool`), `create_agent` and `invoke_agent` (`agent`), and `invoke_workflow` (`chain`). Other values keep the span kind. `openinference.span.kind` takes precedence when both are present. |
+| `tool.name`, `agent.name`, `llm.model_name` | First available value becomes `component`. |
+| `gen_ai.tool.name`, `gen_ai.agent.name` | `component` fallback when the attributes above are absent; `gen_ai.agent.name` is used only on agent operations, so model and tool spans that carry it keep their own label. Otherwise the span name is used. |
 | `journeygraph.outcome` | Explicit canonical outcome after lowercase normalization and validation. |
 | `llm.token_count.prompt`, `llm.token_count.completion` | Input and output tokens when non-negative integers. |
 | `gen_ai.usage.input_tokens`, `gen_ai.usage.output_tokens` | Token fallback when the corresponding `llm.token_count.*` value is absent. |
@@ -291,7 +293,7 @@ The following selected attributes refine the mapping:
 | resource `service.name` | Metadata `service`. |
 | resource `deployment.environment.name` | Metadata `environment`. |
 | `gen_ai.request.model` or `llm.model_name` | Metadata `model`. |
-| `agent.name` | Metadata `agent`. |
+| `agent.name` or `gen_ai.agent.name` | Metadata `agent`. |
 | `journeygraph.cohort` | Metadata `cohort`. |
 
 Only scalar string, boolean, integer, and double `AnyValue` variants participate in these
