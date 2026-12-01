@@ -8,6 +8,13 @@ changes may occur in minor versions, but they must be called out with migration 
 
 ## Unreleased
 
+### Added
+
+- Added `examples/google-adk-bigquery`: a SQL query and export script that turn the events
+  ADK's `BigQueryAgentAnalyticsPlugin` writes to BigQuery into canonical events, checked on a
+  real table. `examples/google-adk/run_adk_agent.py` gains `--bigquery PROJECT.DATASET` to
+  register the plugin. The example changes no package behavior.
+
 ## [0.4.0] - 2026-12-01
 
 ### Added

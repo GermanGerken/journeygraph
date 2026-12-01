@@ -67,6 +67,10 @@ outcome attribute, so every trace has outcome `unknown`; to record one, set
 
 ## Using your own ADK agent
 
+If your agent logs to BigQuery with ADK's `BigQueryAgentAnalyticsPlugin`, see
+[examples/google-adk-bigquery](../google-adk-bigquery/README.md): the same comparison from the
+events table, with `--bigquery` on this script.
+
 Any OpenTelemetry exporter works. To save spans to a file as this example does, add an
 `InMemorySpanExporter` to the tracer provider before running the agent and write
 `encode_spans(exporter.get_finished_spans()).SerializeToString()` to a `.pb` file. Spans sent to
