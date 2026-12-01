@@ -8,6 +8,8 @@ changes may occur in minor versions, but they must be called out with migration 
 
 ## Unreleased
 
+## [0.4.0] - 2026-12-01
+
 ### Added
 
 - Added `examples/agent-regression`: a seeded, standard-library simulator of a support agent
@@ -30,6 +32,11 @@ changes may occur in minor versions, but they must be called out with migration 
   `component`, and `gen_ai.agent.name` fills metadata `agent`. Traces from frameworks such as
   Google ADK, which mark every span INTERNAL, no longer import as all `internal`.
   `openinference.span.kind` still takes precedence.
+
+  **Migration:** for OTLP input that carries `gen_ai.operation.name`, step categories change
+  (for example `internal:execute_tool lookup` becomes `tool:lookup`), so node and path
+  identities differ from 0.3.0. Re-run the baseline with 0.4.0 before comparing it with
+  `diff` or `check --baseline`. Input without these attributes maps as before.
 
 ## [0.3.0] - 2026-11-08
 
