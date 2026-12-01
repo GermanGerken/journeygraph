@@ -4,6 +4,11 @@ The model is a seeded, scripted ``BaseLlm``: no provider, no credentials, same o
 every run. The ``candidate`` variant has an injected regression (marked below).
 
 Usage: python run_adk_agent.py {baseline,candidate} OUT.pb [--traces N]
+           [--bigquery PROJECT.DATASET]
+
+With ``--bigquery``, ADK's ``BigQueryAgentAnalyticsPlugin`` also writes every agent event to
+``PROJECT.DATASET.agent_events``, with the variant as ``user_id`` (see
+``examples/google-adk-bigquery``).
 """
 
 from __future__ import annotations
@@ -16,9 +21,11 @@ from collections.abc import AsyncGenerator
 from pathlib import Path
 
 from google.adk.agents import LlmAgent
+from google.adk.apps import App
 from google.adk.models.base_llm import BaseLlm
 from google.adk.models.llm_request import LlmRequest
 from google.adk.models.llm_response import LlmResponse
+from google.adk.plugins.base_plugin import BasePlugin
 from google.adk.runners import Runner
 from google.adk.sessions import InMemorySessionService
 from google.genai import types
@@ -99,7 +106,25 @@ class ScriptedLlm(BaseLlm):
         )
 
 
-async def run(variant: str, out: str, traces: int) -> None:
+def _bigquery_plugin(target: str) -> BasePlugin:
+    # Imported here so the OTLP-only path does not need the bigquery-analytics extra.
+    from google.adk.plugins.bigquery_agent_analytics_plugin import (
+        BigQueryAgentAnalyticsPlugin,
+        BigQueryLoggerConfig,
+    )
+
+    project, dataset = target.split(".", 1)
+    # create_views=False: recreating the 27 per-event views delays the first invocation by
+    # about a minute on every start (google/adk-python#8470); this example does not need them.
+    return BigQueryAgentAnalyticsPlugin(
+        project_id=project,
+        dataset_id=dataset,
+        table_id="agent_events",
+        config=BigQueryLoggerConfig(create_views=False),
+    )
+
+
+async def run(variant: str, out: str, traces: int, bigquery: str | None = None) -> None:
     exporter = InMemorySpanExporter()
     provider = TracerProvider()
     provider.add_span_processor(SimpleSpanProcessor(exporter))
@@ -112,21 +137,27 @@ async def run(variant: str, out: str, traces: int) -> None:
         instruction="Answer the customer's question.",
     )
     sessions = InMemorySessionService()
-    runner = Runner(agent=agent, app_name="support", session_service=sessions)
+    plugins = [_bigquery_plugin(bigquery)] if bigquery else []
+    app = App(name="support", root_agent=agent, plugins=plugins)
+    runner = Runner(app=app, session_service=sessions)
     failed = 0
     for trace_no in range(traces):
         question = QUESTIONS[trace_no % len(QUESTIONS)]
-        session = await sessions.create_session(app_name="support", user_id="user")
+        session = await sessions.create_session(app_name="support", user_id=variant)
         message = types.Content(role="user", parts=[types.Part(text=f"{question}:{trace_no}")])
         try:
             async for _ in runner.run_async(
-                user_id="user", session_id=session.id, new_message=message
+                user_id=variant, session_id=session.id, new_message=message
             ):
                 pass
         except TimeoutError:
             failed += 1  # ADK records the error on the tool and agent spans.
 
-    spans = exporter.get_finished_spans()
+    for plugin in plugins:
+        await plugin.close()
+
+    # The BigQuery client library traces its own API calls; keep only the agent's spans.
+    spans = [s for s in exporter.get_finished_spans() if not s.name.startswith("BigQuery.")]
     with Path(out).open("wb") as handle:
         handle.write(encode_spans(spans).SerializeToString())
     kinds = Counter(span.name.split(" ")[0] for span in spans)
@@ -138,8 +169,9 @@ def main() -> None:
     parser.add_argument("variant", choices=("baseline", "candidate"))
     parser.add_argument("out")
     parser.add_argument("--traces", type=int, default=300)
+    parser.add_argument("--bigquery", metavar="PROJECT.DATASET")
     args = parser.parse_args()
-    asyncio.run(run(args.variant, args.out, args.traces))
+    asyncio.run(run(args.variant, args.out, args.traces, args.bigquery))
 
 
 if __name__ == "__main__":

@@ -184,7 +184,8 @@ on synthetic data, with a known injected regression, is in
 [TrustGraph](https://github.com/trustgraph-ai/trustgraph) agent sessions, see
 [examples/trustgraph-agents](examples/trustgraph-agents/README.md). For agents built with
 [Google ADK](https://github.com/google/adk-python), see
-[examples/google-adk](examples/google-adk/README.md).
+[examples/google-adk](examples/google-adk/README.md), and for traces logged to BigQuery,
+[examples/google-adk-bigquery](examples/google-adk-bigquery/README.md).
 
 ## What it computes
 
