@@ -182,7 +182,9 @@ without it. See [CLI and Python API](docs/cli.md) for the rule list. A runnable 
 on synthetic data, with a known injected regression, is in
 [examples/agent-regression](examples/agent-regression/README.md). To compare real
 [TrustGraph](https://github.com/trustgraph-ai/trustgraph) agent sessions, see
-[examples/trustgraph-agents](examples/trustgraph-agents/README.md).
+[examples/trustgraph-agents](examples/trustgraph-agents/README.md). For agents built with
+[Google ADK](https://github.com/google/adk-python), see
+[examples/google-adk](examples/google-adk/README.md).
 
 ## What it computes
 
