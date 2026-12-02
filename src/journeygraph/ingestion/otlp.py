@@ -298,9 +298,17 @@ def _record_from_span(
         if genai_type == "agent"
         else ("gen_ai.tool.name",)
     )
+    # GenAI inference and embedding span names are "{operation} {model}"; naming the step
+    # after the operation keeps it the same across models (the model stays in metadata).
+    genai_operation_component = (
+        genai_operation.casefold()
+        if genai_type in ("llm", "embedding") and isinstance(genai_operation, str)
+        else None
+    )
     component = (
         _first_string(span_attributes, ("tool.name", "agent.name", "llm.model_name"))
         or _first_string(span_attributes, genai_component_keys)
+        or genai_operation_component
         or name
     )
 

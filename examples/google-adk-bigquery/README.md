@@ -62,7 +62,7 @@ warnings, and `journeygraph diff` reports:
 ```text
 change: Success among known outcomes moved from 100% to 95% (-5 percentage points).
 change: tool:lookup_order error-event rate moved from 0% to 15% (+15 percentage points).
-change: Path variant request:invocation → agent:support_agent → (llm:scripted-model → tool:search_policy)+ → llm:scripted-model covers 17% of candidate traces versus 0% (+17 percentage points).
+change: Path variant request:invocation → agent:support_agent → (llm:generate_content → tool:search_policy)+ → llm:generate_content covers 17% of candidate traces versus 0% (+17 percentage points).
 ```
 
 Unlike the OTLP example, outcomes are known here: the plugin writes `INVOCATION_COMPLETED` or
@@ -80,7 +80,7 @@ links operations through `parent_span_id`. The query keeps the end rows:
 | --- | --- | --- | --- |
 | `INVOCATION_COMPLETED` / `INVOCATION_ERROR` | `request` | `invocation` | `outcome` `success` / `failure`; root of the trace |
 | `AGENT_COMPLETED` / `AGENT_ERROR` | `agent` | `agent` column | |
-| `LLM_RESPONSE` / `LLM_ERROR` | `llm` | model from the matching `LLM_REQUEST` row | tokens from `attributes.usage_metadata` |
+| `LLM_RESPONSE` / `LLM_ERROR` | `llm` | `generate_content` | model from the matching `LLM_REQUEST` row as metadata `model`; tokens from `attributes.usage_metadata` |
 | `TOOL_COMPLETED` / `TOOL_ERROR` | `tool` | `content.tool` | |
 
 - `trace_id` is `invocation_id` (one user turn); `step_id` and `parent_step_id` are the plugin's
@@ -90,7 +90,8 @@ links operations through `parent_span_id`. The query keeps the end rows:
   `latency_ms.total_ms` is only a fallback: in our runs it placed some agents a few
   milliseconds after their first model call.
 - `LLM_RESPONSE` rows carry no `attributes.model`; the query takes the model from the
-  `LLM_REQUEST` row with the same `span_id`.
+  `LLM_REQUEST` row with the same `span_id` and keeps it in metadata, so the model step has the
+  same name whichever model ran, as in the OTLP path.
 - Output tokens are `candidates_token_count` plus `thoughts_token_count`, matching what ADK
   reports as `gen_ai.usage.output_tokens` for Gemini.
 - `status` is `error` for `*_ERROR` rows and rows with status `ERROR`. Error messages,

@@ -34,7 +34,7 @@ SELECT
               WHEN 'LLM' THEN 'llm' WHEN 'TOOL' THEN 'tool' END AS operation_type,
   CASE s.kind WHEN 'INVOCATION' THEN 'invocation'
               WHEN 'TOOL' THEN JSON_VALUE(s.content, '$.tool')
-              WHEN 'LLM' THEN IFNULL(m.model, 'llm')
+              WHEN 'LLM' THEN 'generate_content'  -- model-neutral; the model is in metadata
               ELSE s.agent END AS component,
   IFNULL(s.total_ms, 0) AS duration_ms,
   IF(s.status = 'ERROR' OR ENDS_WITH(s.event_type, '_ERROR'), 'error', 'ok') AS status,
