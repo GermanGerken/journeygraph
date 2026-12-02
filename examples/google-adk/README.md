@@ -14,12 +14,12 @@ numbers say nothing about real models or real ADK agents.
 
 ## Run it
 
-From this directory. The script needs ADK and the OpenTelemetry SDK, and JourneyGraph 0.4.0 or
-later, which reads `gen_ai.*` attributes:
+From this directory. The script needs ADK and the OpenTelemetry SDK, and JourneyGraph 0.5.0 or
+later (the expected output below uses its model-neutral `llm:generate_content` step):
 
 ```bash
 pip install google-adk opentelemetry-sdk opentelemetry-exporter-otlp-proto-common
-pip install "journeygraph>=0.4.0"
+pip install "journeygraph>=0.5.0"
 mkdir -p out
 python run_adk_agent.py baseline  out/baseline.pb
 python run_adk_agent.py candidate out/candidate.pb
