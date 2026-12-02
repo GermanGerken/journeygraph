@@ -1,7 +1,7 @@
 # Model-Neutral Component for GenAI Inference Spans ExecPlan
 
-Status: implemented on branch `feat/genai-model-neutral-component` (2026-12-02); release as
-0.5.0 pending.
+Status: implemented on branch `feat/genai-model-neutral-component` (2026-12-02); released in
+0.5.0 (release PR prepared 2026-12-02).
 
 ## Purpose and observable outcome
 

@@ -8,6 +8,8 @@ changes may occur in minor versions, but they must be called out with migration 
 
 ## Unreleased
 
+## [0.5.0] - 2026-12-02
+
 ### Changed
 
 - OTLP GenAI inference and embedding spans now use the operation name as `component`

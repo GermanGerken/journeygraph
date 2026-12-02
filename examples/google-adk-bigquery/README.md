@@ -20,7 +20,7 @@ models or agents. Unlike the OTLP example, this one needs a Google Cloud project
 - Python packages:
 
   ```bash
-  pip install "google-adk[bigquery-analytics]" opentelemetry-sdk opentelemetry-exporter-otlp-proto-common "journeygraph>=0.4.0"
+  pip install "google-adk[bigquery-analytics]" opentelemetry-sdk opentelemetry-exporter-otlp-proto-common "journeygraph>=0.5.0"
   ```
 
 ## Run it
