@@ -302,7 +302,10 @@ def _record_from_span(
     # after the operation keeps it the same across models (the model stays in metadata).
     genai_operation_component = (
         genai_operation.casefold()
-        if genai_type in ("llm", "embedding") and isinstance(genai_operation, str)
+        # Only when the step is still a model call: openinference.span.kind may override it.
+        if genai_type in ("llm", "embedding")
+        and operation_type == genai_type
+        and isinstance(genai_operation, str)
         else None
     )
     component = (
