@@ -44,7 +44,7 @@ candidate: 300 traces, 35 failed, 1543 spans {'generate_content': 604, 'execute_
 ```text
 change: tool:lookup_order error-event rate moved from 4% to 35% (+31 percentage points).
 change: agent:support_agent error-event rate moved from 1% to 12% (+10 percentage points).
-change: Path variant chain:invoke_workflow support_agent → agent:support_agent → (llm:generate_content scripted-model → tool:search_policy)+ → llm:generate_content scripted-model covers 13% of candidate traces versus 0% (+13 percentage points).
+change: Path variant chain:invoke_workflow support_agent → agent:support_agent → (llm:generate_content → tool:search_policy)+ → llm:generate_content covers 13% of candidate traces versus 0% (+13 percentage points).
 ```
 
 The first two lines are the timeouts: a tool that raises ends the ADK invocation, and ADK marks
@@ -58,7 +58,7 @@ between machines. Open `out/diff/diff.html` for the full report.
 | --- | --- | --- | --- |
 | `invoke_workflow <agent>` | `invoke_workflow` | `chain` | span name |
 | `invoke_agent <agent>` | `invoke_agent` | `agent` | `gen_ai.agent.name` |
-| `generate_content <model>` | `generate_content` | `llm` | span name |
+| `generate_content <model>` | `generate_content` | `llm` | `generate_content` (the model is metadata `model`) |
 | `execute_tool <tool>` | `execute_tool` | `tool` | `gen_ai.tool.name` |
 
 Model and token counts come from `gen_ai.request.model` and `gen_ai.usage.*`. ADK writes no

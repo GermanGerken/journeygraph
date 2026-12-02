@@ -397,9 +397,76 @@ def test_genai_semconv_attributes_set_operation_type_component_and_agent(
     mapped = [(e.operation_type, e.component, e.metadata.get("agent")) for e in dataset.events]
     assert mapped == [
         ("agent", "planner", "planner"),
-        ("llm", "generate_content demo-model", "planner"),
+        ("llm", "generate_content", "planner"),
         ("tool", "lookup", None),
         ("chain", "invoke_workflow planner", None),
         ("internal", "custom step", None),
         ("tool", "openinference wins", None),
+    ]
+
+
+def test_genai_inference_component_is_the_operation_not_the_model(tmp_path: Path) -> None:
+    # Arrange: inference and embedding spans named "{operation} {model}" as the GenAI
+    # conventions recommend, plus spans whose component must not change.
+    spans = [
+        _genai_span(
+            "4444444444444441",
+            "chat model-a",
+            0,
+            [
+                _attribute("gen_ai.operation.name", "stringValue", "chat"),
+                _attribute("gen_ai.request.model", "stringValue", "model-a"),
+            ],
+        ),
+        _genai_span(
+            "4444444444444442",
+            "chat model-b",
+            2,
+            [
+                _attribute("gen_ai.operation.name", "stringValue", "Chat"),
+                _attribute("gen_ai.request.model", "stringValue", "model-b"),
+            ],
+        ),
+        _genai_span(
+            "4444444444444443",
+            "embeddings embed-1",
+            4,
+            [
+                _attribute("gen_ai.operation.name", "stringValue", "embeddings"),
+                _attribute("gen_ai.request.model", "stringValue", "embed-1"),
+            ],
+        ),
+        _genai_span(
+            "4444444444444444",
+            "chat model-c",
+            6,
+            [
+                _attribute("gen_ai.operation.name", "stringValue", "chat"),
+                _attribute("llm.model_name", "stringValue", "model-c"),
+            ],
+        ),
+        _genai_span(
+            "4444444444444445",
+            "custom model-d",
+            8,
+            [_attribute("gen_ai.operation.name", "stringValue", "custom")],
+        ),
+    ]
+    payload = {
+        "resourceSpans": [{"resource": {"attributes": []}, "scopeSpans": [{"spans": spans}]}]
+    }
+    input_path = tmp_path / "genai-inference.json"
+    _write_payload(input_path, payload)
+
+    # Act
+    dataset = validate_file(input_path, input_format="otlp-json")
+
+    # Assert
+    mapped = [(e.operation_type, e.component, e.metadata.get("model")) for e in dataset.events]
+    assert mapped == [
+        ("llm", "chat", "model-a"),
+        ("llm", "chat", "model-b"),
+        ("embedding", "embeddings", "embed-1"),
+        ("llm", "model-c", "model-c"),  # an explicit llm.model_name still names the step
+        ("internal", "custom model-d", None),  # unknown operation: span name as before
     ]

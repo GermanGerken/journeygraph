@@ -8,6 +8,21 @@ changes may occur in minor versions, but they must be called out with migration 
 
 ## Unreleased
 
+### Changed
+
+- OTLP GenAI inference and embedding spans now use the operation name as `component`
+  (`chat`, `generate_content`, `text_completion`, `embeddings`) instead of the span name, which
+  the GenAI conventions set to `{operation} {model}`. The model stays in metadata `model`. A
+  comparison of two models now treats the model call as the same step instead of reporting one
+  step removed and another added. `examples/google-adk-bigquery/to_journeygraph.sql` uses the
+  same model-neutral name (`generate_content`).
+
+  **Migration:** for OTLP input with `gen_ai.operation.name`, model-call categories and the
+  paths through them change (for example `llm:generate_content gemini-x` becomes
+  `llm:generate_content`). Re-run baselines with this version before `diff` or
+  `check --baseline`. To compare models as separate groups, use `--cohort-key model`. Spans
+  that name the step with `llm.model_name` (OpenInference) are unchanged.
+
 ### Added
 
 - Added `examples/google-adk-bigquery`: a SQL query and export script that turn the events
