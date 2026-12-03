@@ -1,0 +1,153 @@
+"""Integration tests: Harbor job directories with ATIF trajectories through the public API."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from journeygraph.api import analyze_file, load_preset, validate_file
+from journeygraph.exceptions import FormatError, UsageError
+from journeygraph.ingestion import read_records
+
+
+def _trial(job: Path, name: str, reward: float | None, calls: list[str]) -> None:
+    trial = job / name
+    (trial / "agent").mkdir(parents=True)
+    steps: list[dict[str, object]] = [{"step_id": 1, "source": "user", "message": "task text"}]
+    for number, call in enumerate(calls, start=2):
+        steps.append(
+            {
+                "step_id": number,
+                "source": "agent",
+                "message": "",
+                "tool_calls": [
+                    {"tool_call_id": f"c{number}", "function_name": call, "arguments": {}}
+                ],
+                "observation": {"results": [{"source_call_id": f"c{number}", "content": "x"}]},
+            }
+        )
+    trajectory = {
+        "schema_version": "ATIF-v1.7",
+        "session_id": f"{name}__agent",
+        "agent": {"name": "harness", "version": "1", "model_name": "model-x"},
+        "steps": steps,
+        "final_metrics": {"total_prompt_tokens": 1000, "total_completion_tokens": 50},
+    }
+    (trial / "agent" / "trajectory.json").write_text(json.dumps(trajectory), encoding="utf-8")
+    result: dict[str, object] = {
+        "started_at": "2026-12-01T10:00:00Z",
+        "finished_at": "2026-12-01T10:30:00Z",
+        "verifier_result": {"rewards": {"reward": reward}} if reward is not None else None,
+        "exception_info": None,
+    }
+    (trial / "result.json").write_text(json.dumps(result), encoding="utf-8")
+
+
+def _job(tmp_path: Path) -> Path:
+    job = tmp_path / "jobs" / "dev"
+    _trial(job, "roof-check__aaa", 1.0, ["exec", "write_file"])
+    _trial(job, "roof-check__bbb", 0.4, ["exec", "exec", "write_file"])
+    _trial(job, "cable-sizing__ccc", None, ["read_file"])
+    return tmp_path / "jobs"
+
+
+def test_a_harbor_job_directory_becomes_one_trace_per_trial(tmp_path: Path) -> None:
+    # Arrange
+    job = _job(tmp_path)
+
+    # Act
+    dataset = validate_file(job, input_format="atif", allow_metadata_keys=["workflow"])
+
+    # Assert
+    outcomes = {trace.trace_id: trace.outcome for trace in dataset.traces}
+    assert outcomes == {
+        "cable-sizing__ccc__agent": "unknown",
+        "roof-check__aaa__agent": "success",
+        "roof-check__bbb__agent": "failure",
+    }
+    roots = [event for event in dataset.events if event.operation_type == "agent"]
+    assert {event.metadata["workflow"] for event in roots} == {"roof-check", "cable-sizing"}
+    assert {event.input_tokens for event in roots} == {1000}
+    assert "atif_synthetic_time" in {warning.code for warning in dataset.warnings}
+
+
+def test_the_success_threshold_moves_partial_rewards_to_success(tmp_path: Path) -> None:
+    # Arrange
+    job = _job(tmp_path)
+
+    # Act
+    dataset = validate_file(job, input_format="atif", success_threshold=0.3)
+
+    # Assert
+    assert {trace.trace_id: trace.outcome for trace in dataset.traces}[
+        "roof-check__bbb__agent"
+    ] == "success"
+
+
+def test_a_single_trajectory_file_is_accepted_without_a_trial_result(tmp_path: Path) -> None:
+    # Arrange
+    job = _job(tmp_path)
+    single = tmp_path / "copy.json"
+    single.write_text(
+        (job / "dev" / "roof-check__aaa" / "agent" / "trajectory.json").read_text("utf-8"),
+        encoding="utf-8",
+    )
+
+    # Act
+    analysis = analyze_file(single, input_format="atif")
+
+    # Assert
+    assert [trace.outcome for trace in analysis.dataset.traces] == ["unknown"]
+    assert analysis.report["schema_version"]
+
+
+def test_read_records_supports_atif_directories(tmp_path: Path) -> None:
+    # Act
+    records = read_records(_job(tmp_path), "atif")
+
+    # Assert
+    assert {record.data["operation_type"] for record in records} == {"agent", "llm", "tool"}
+
+
+def test_options_that_do_not_apply_to_atif_are_usage_errors(tmp_path: Path) -> None:
+    # Arrange
+    canonical = tmp_path / "events.jsonl"
+    canonical.write_text("", encoding="utf-8")
+
+    # Act / Assert
+    with pytest.raises(UsageError, match="success-threshold"):
+        validate_file(canonical, input_format="jsonl", success_threshold=0.5)
+    with pytest.raises(UsageError, match="mapping"):
+        validate_file(
+            _job(tmp_path), input_format="atif", mapping=load_preset("langfuse-observations")
+        )
+
+
+def test_duplicate_sessions_and_empty_directories_are_format_errors(tmp_path: Path) -> None:
+    # Arrange
+    job = _job(tmp_path)
+    duplicate = job / "dev" / "again__zzz" / "agent"
+    duplicate.mkdir(parents=True)
+    source = job / "dev" / "roof-check__aaa" / "agent" / "trajectory.json"
+    (duplicate / "trajectory.json").write_text(source.read_text("utf-8"), encoding="utf-8")
+    empty = tmp_path / "empty"
+    empty.mkdir()
+
+    # Act / Assert
+    with pytest.raises(FormatError, match="duplicate_atif_trace"):
+        validate_file(job, input_format="atif")
+    with pytest.raises(FormatError, match="no_atif_trajectories"):
+        validate_file(empty, input_format="atif")
+
+
+def test_malformed_trajectory_json_is_a_format_error(tmp_path: Path) -> None:
+    # Arrange
+    job = _job(tmp_path)
+    broken = job / "dev" / "roof-check__aaa" / "agent" / "trajectory.json"
+    broken.write_text("{not json", encoding="utf-8")
+
+    # Act / Assert
+    with pytest.raises(FormatError, match="malformed_atif_json"):
+        validate_file(job, input_format="atif")

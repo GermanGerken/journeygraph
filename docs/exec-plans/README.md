@@ -35,5 +35,7 @@ Current plans:
   array indexes in mapping paths.
 - [`otlp-protobuf.md`](otlp-protobuf.md) adds binary OTLP protobuf input through a
   standard-library wire decoder.
+- [`atif-import.md`](atif-import.md) adds an experimental `atif` input for Harbor agent
+  trajectories, with outcomes from Harbor verifier rewards.
 - [`genai-model-neutral-component.md`](genai-model-neutral-component.md) proposes one
   model-neutral component for GenAI inference spans, so a model swap compares step by step.

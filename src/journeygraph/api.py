@@ -9,9 +9,10 @@ from typing import Any
 
 from journeygraph.analytics import DEFAULT_MIN_SUPPORT, analyze_dataset
 from journeygraph.analytics.compare import compare_analyses
-from journeygraph.domain.models import NormalizedDataset
+from journeygraph.domain.models import Issue, NormalizedDataset
 from journeygraph.exceptions import UsageError
 from journeygraph.ingestion import read_records
+from journeygraph.ingestion.atif import read_atif
 from journeygraph.ingestion.mapping import (
     FieldMapping,
     apply_mapping,
@@ -63,18 +64,32 @@ def validate_file(
     input_format: str = "auto",
     allow_metadata_keys: Iterable[str] = (),
     mapping: FieldMapping | str | Path | None = None,
+    success_threshold: float | None = None,
 ) -> NormalizedDataset:
     """Read and validate a local input file without writing output.
 
     ``mapping`` (a :class:`FieldMapping` or the path of a TOML mapping file) converts arbitrary
     JSON Lines, CSV, or Parquet records to canonical events before validation.
+    ``success_threshold`` applies to ``atif`` input only: a Harbor verifier reward at or above
+    it is a success (default ``1.0``).
     """
 
     field_mapping = _resolve_mapping(mapping)
     selected_format = _selected_format(input_path, input_format)
     if field_mapping is not None and selected_format.startswith("otlp"):
         raise UsageError("--mapping cannot be combined with an OTLP input format")
-    records = read_records(input_path, input_format, canonical=field_mapping is None)
+    if field_mapping is not None and selected_format == "atif":
+        raise UsageError("--mapping cannot be combined with an ATIF input format")
+    if success_threshold is not None and selected_format != "atif":
+        raise UsageError("--success-threshold applies only to --format atif")
+    importer_warnings: tuple[Issue, ...] = ()
+    if selected_format == "atif":
+        imported = read_atif(
+            input_path, success_threshold=1.0 if success_threshold is None else success_threshold
+        )
+        records, importer_warnings = imported.records, imported.warnings
+    else:
+        records = read_records(input_path, input_format, canonical=field_mapping is None)
     ignored = 0
     if field_mapping is not None:
         mapped = apply_mapping(records, field_mapping)
@@ -84,9 +99,10 @@ def validate_file(
         input_format=selected_format,
         allow_metadata_keys=allow_metadata_keys,
     )
-    if ignored:
+    extra_warnings = (*importer_warnings, *((ignored_fields_warning(ignored),) if ignored else ()))
+    if extra_warnings:
         warnings = sorted(
-            (*dataset.warnings, ignored_fields_warning(ignored)),
+            {*dataset.warnings, *extra_warnings},
             key=lambda issue: (
                 issue.severity,
                 issue.code,
@@ -108,6 +124,7 @@ def analyze_file(
     min_support: int = DEFAULT_MIN_SUPPORT,
     trace_filter: TraceFilter | None = None,
     mapping: FieldMapping | str | Path | None = None,
+    success_threshold: float | None = None,
 ) -> Analysis:
     """Validate, optionally filter, and analyze one local file with no filesystem output."""
 
@@ -121,6 +138,7 @@ def analyze_file(
         input_format=input_format,
         allow_metadata_keys=retained_keys,
         mapping=mapping,
+        success_threshold=success_threshold,
     )
     selected = trace_filter or TraceFilter()
     filters = describe_filter(selected, len(dataset.traces))
@@ -189,6 +207,7 @@ def compare_files(
     min_support: int = DEFAULT_MIN_SUPPORT,
     trace_filter: TraceFilter | None = None,
     mapping: FieldMapping | str | Path | None = None,
+    success_threshold: float | None = None,
 ) -> Comparison:
     """Analyze two local files with the same options and compare them."""
 
@@ -199,6 +218,7 @@ def compare_files(
         "min_support": min_support,
         "trace_filter": trace_filter,
         "mapping": _resolve_mapping(mapping),
+        "success_threshold": success_threshold,
     }
     baseline = analyze_file(baseline_path, **options)
     candidate = analyze_file(candidate_path, **options)

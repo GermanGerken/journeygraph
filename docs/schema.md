@@ -323,6 +323,53 @@ emitted and tested shape recorded in its provenance sidecar.
 Upstream semantic conventions evolve independently. JourneyGraph supports only the mappings
 listed above; a linked upstream field is not automatically supported.
 
+## Experimental ATIF import
+
+`--format atif` reads the Agent Trajectory Interchange Format (ATIF) that the Harbor
+evaluation framework writes for each agent run, versions `ATIF-v1.0` through `ATIF-v1.8`
+([RFC 0001](https://github.com/harbor-framework/harbor/blob/main/rfcs/0001-trajectory-format.md)).
+The input is one trajectory file or a directory; a directory contributes every
+`trajectory.json` below it, in sorted path order. Each root trajectory is one trace.
+
+| ATIF | Canonical event |
+| --- | --- |
+| Root trajectory | `agent` step, root of the trace; `component` = `agent.name`; metadata `model` = `agent.model_name`, `version` = `agent.version` |
+| `source: "agent"` step with a model inference | `llm` step, child of the root; `component` = `chat` (model-neutral); metadata `model` = the step's `model_name`, else the agent's; `input_tokens` = `metrics.prompt_tokens` (cached tokens included, as ATIF counts them), `output_tokens` = `metrics.completion_tokens`, `cost_usd` = `metrics.cost_usd` |
+| Each `tool_calls[]` entry | `tool` step, child of its agent step; `component` = `function_name` |
+| Embedded `subagent_trajectories[]` | an `agent` subtree under the tool call whose observation references it (step ids prefixed `sub.<trajectory_id>.`); unreferenced ones under the root |
+
+- `trace_id` is the trajectory's `session_id`, else `trajectory_id`, else the file path below the
+  input directory, with characters outside the identifier rule replaced by `-`. Two files with
+  the same `session_id` are a `duplicate_atif_trace` format error.
+- Steps with `source` `user` or `system`, steps with `is_copied_context: true`, and the inference
+  of a step with `llm_call_count: 0` (a deterministic dispatch) are not exported; the tool calls
+  of a dispatch step become children of the root.
+- When no agent step carries `metrics`, the root carries the `final_metrics` totals
+  (`total_prompt_tokens`, `total_completion_tokens`, `total_cost_usd`) instead, so token and cost
+  totals stay available without double counting.
+- `status` is `unset`. ATIF has no error field; as a JourneyGraph convention, a tool step is `ok`
+  or `error` when the tool call or its observation result has `extra.status` set to that value.
+- Never read: `message`, `reasoning_content`, `arguments`, observation `content`, token ids,
+  logprobs, images, audio, and `notes`. Only structure, names, counts, and times are imported.
+- A subagent stored in another file (`trajectory_path`) is not followed; each such reference adds
+  an `atif_external_subagent` warning.
+
+**Time.** ATIF step timestamps are optional and mark when a step happened. When every agent step
+has one, a step lasts until the next timed step, and the last one until the Harbor trial
+finished (else `0`); this is an approximation, because ATIF records no end times. When any agent
+step has no timestamp, the trace uses ordering-only times: steps get strictly increasing
+synthetic timestamps in `step_id` order (1 ms apart, anchored at the trial's `started_at`, else at
+the Unix epoch), every duration is `0`, and an `atif_synthetic_time` warning says that latency
+figures are unavailable. Paths, sequences, loops, and outcome associations remain valid.
+
+**Harbor outcomes.** When a trajectory is at `<trial>/agent/trajectory.json` and
+`<trial>/result.json` exists, the root gets the outcome `success` when
+`verifier_result.rewards.reward` is at or above `--success-threshold` (default `1.0`) and
+`failure` below it. A trial without a numeric reward, or with `exception_info`, has no explicit
+outcome and is reconciled as `unknown`. The trial's `task_name` (else the trial directory name
+before `__`) becomes metadata `workflow`, so `--cohort-key workflow` compares per task. The
+reward itself is not kept, because canonical outcomes are categorical.
+
 ## Ordering and duplicates
 
 Events are grouped by `trace_id` and sorted by:

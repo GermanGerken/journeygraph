@@ -48,6 +48,7 @@ _FORMATS = (
     "otlp-jsonl",
     "otlp-proto",
     "otlp-proto-file",
+    "atif",
 )
 
 
@@ -57,8 +58,30 @@ def _add_format(parser: argparse.ArgumentParser) -> None:
         dest="input_format",
         choices=_FORMATS,
         default="auto",
-        help="input format (OTLP formats must be selected explicitly; default: infer by extension)",
+        help=(
+            "input format (OTLP and ATIF formats must be selected explicitly; "
+            "default: infer by extension)"
+        ),
     )
+    parser.add_argument(
+        "--success-threshold",
+        type=_reward_threshold,
+        default=None,
+        metavar="REWARD",
+        help=(
+            "atif only: a Harbor verifier reward at or above this value is a success (default: 1.0)"
+        ),
+    )
+
+
+def _reward_threshold(value: str) -> float:
+    try:
+        parsed = float(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"expected a number, got {value!r}") from None
+    if parsed != parsed or parsed in (float("inf"), float("-inf")):
+        raise argparse.ArgumentTypeError(f"expected a finite number, got {value!r}")
+    return parsed
 
 
 def _add_mapping(parser: argparse.ArgumentParser) -> None:
@@ -174,7 +197,8 @@ def build_parser() -> argparse.ArgumentParser:
             "across AI-agent traces and event data."
         ),
         epilog=(
-            "Formats: jsonl, csv, parquet, otlp-json, otlp-jsonl, otlp-proto, otlp-proto-file. "
+            "Formats: jsonl, csv, parquet, otlp-json, otlp-jsonl, otlp-proto, otlp-proto-file, "
+            "atif. "
             "Analyze/demo artifacts: "
             "analysis.json, normalized.jsonl, report.html, graph.svg. Diff artifacts: "
             "diff.json, diff.html. "
@@ -190,7 +214,9 @@ def build_parser() -> argparse.ArgumentParser:
         help="validate and privacy-filter an input file",
         description="Validate canonical events or a supported trace export without analyzing it.",
     )
-    validate.add_argument("input", type=Path, help="local input file")
+    validate.add_argument(
+        "input", type=Path, help="local input file (a directory for --format atif)"
+    )
     _add_format(validate)
     _add_mapping(validate)
     _add_metadata(validate)
@@ -336,6 +362,7 @@ def _run_validate(args: argparse.Namespace) -> int:
         input_format=args.input_format,
         allow_metadata_keys=args.allow_metadata_key,
         mapping=_selected_mapping(args),
+        success_threshold=args.success_threshold,
     )
     if args.normalized_out is not None:
         write_text_file(
@@ -362,6 +389,7 @@ def _run_analyze(args: argparse.Namespace) -> int:
         min_support=args.min_support,
         trace_filter=args.trace_filter,
         mapping=_selected_mapping(args),
+        success_threshold=args.success_threshold,
     )
     artifacts = write_analysis(analysis, args.output_dir, force=args.force)
     print(
@@ -423,6 +451,7 @@ def _analysis_options(args: argparse.Namespace) -> dict[str, Any]:
         "min_support": args.min_support,
         "trace_filter": args.trace_filter,
         "mapping": _selected_mapping(args),
+        "success_threshold": args.success_threshold,
     }
 
 

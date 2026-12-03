@@ -12,6 +12,7 @@ from typing import Any, cast
 
 from journeygraph.domain.models import SourceRecord
 from journeygraph.exceptions import FileOperationError, FormatError
+from journeygraph.ingestion.atif import read_atif
 from journeygraph.ingestion.otlp import read_otlp_json, read_otlp_jsonl
 from journeygraph.ingestion.otlp_proto import read_otlp_proto, read_otlp_proto_file
 
@@ -23,6 +24,7 @@ SUPPORTED_FORMATS = (
     "otlp-jsonl",
     "otlp-proto",
     "otlp-proto-file",
+    "atif",
 )
 _CANONICAL_REQUIRED = frozenset(
     {
@@ -56,8 +58,8 @@ def detect_format(path: Path) -> str:
         return "parquet"
     raise FormatError(
         f"cannot infer input format from {path.name!r}. "
-        "Fix: use --format jsonl, csv, parquet, or an explicit OTLP format "
-        "(otlp-json, otlp-jsonl, otlp-proto, otlp-proto-file)"
+        "Fix: use --format jsonl, csv, parquet, or an explicit OTLP or ATIF format "
+        "(otlp-json, otlp-jsonl, otlp-proto, otlp-proto-file, atif)"
     )
 
 
@@ -79,6 +81,9 @@ def read_records(
         )
     if not input_path.exists():
         raise FileOperationError(f"input file does not exist: {input_path}")
+    if selected == "atif":
+        # A directory is accepted: every trajectory.json below it is one trace.
+        return read_atif(input_path).records
     if not input_path.is_file():
         raise FileOperationError(f"input path is not a regular file: {input_path}")
     try:

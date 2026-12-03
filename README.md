@@ -228,6 +228,7 @@ explicit business outcome is `unknown`; span or event status never invents a bus
 | OTLP/JSON | Experimental | Explicit `--format otlp-json`; one uncompressed OTLP/HTTP `ExportTraceServiceRequest` JSON body. |
 | OTLP JSON Lines | Experimental | Explicit `--format otlp-jsonl`; OpenTelemetry Collector file-exporter output, one `ExportTraceServiceRequest` per line, decoded with the same mapping. |
 | OTLP protobuf | Experimental | Explicit `--format otlp-proto` (one binary OTLP/HTTP request body) or `--format otlp-proto-file` (Collector file exporter `format: proto`, uncompressed); standard-library decoder, same mapping. |
+| ATIF (Harbor agent trajectories) | Experimental | Explicit `--format atif`; one Agent Trajectory Interchange Format file or a Harbor job directory, one trace per trajectory, outcomes from Harbor verifier rewards (`--success-threshold`). Message, reasoning, argument, and tool-output content is never read. |
 
 The experimental importer verifies an official OTLP request shape and maps a documented
 subset of OpenTelemetry and OpenInference attributes. It is not a collector, live receiver,
