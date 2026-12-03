@@ -8,6 +8,17 @@ changes may occur in minor versions, but they must be called out with migration 
 
 ## Unreleased
 
+### Added
+
+- Experimental `--format atif` input for Agent Trajectory Interchange Format files written by
+  the Harbor evaluation framework (`ATIF-v1.0` to `ATIF-v1.8`). A file or a Harbor job
+  directory becomes one trace per trajectory: the agent, one `llm` step per model inference
+  (`component` `chat`, model in metadata), and one `tool` step per tool call. Outcomes come from
+  Harbor verifier rewards with `--success-threshold` (default `1.0`), and the task name goes into
+  metadata `workflow`. Message, reasoning, argument, and tool-output content is never read.
+  Trajectories without step timestamps are analyzed with ordering-only times and an
+  `atif_synthetic_time` warning.
+
 ## [0.5.0] - 2026-12-02
 
 ### Changed

@@ -1,0 +1,576 @@
+"""Experimental reader for Agent Trajectory Interchange Format (ATIF) files.
+
+ATIF (RFC 0001 in harbor-framework/harbor) records one agent run as a root trajectory with
+ordered steps. Each root trajectory becomes one trace: an ``agent`` root step, one ``llm`` step
+per model inference, and one ``tool`` step per tool call. Message text, reasoning, tool
+arguments, and observation content are never read.
+
+When a trajectory sits in a Harbor trial directory (``<trial>/agent/trajectory.json`` next to
+``<trial>/result.json``), the trial's verifier reward sets the trace outcome and the task name
+becomes metadata ``workflow``.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from decimal import Decimal, InvalidOperation
+from pathlib import Path
+
+from journeygraph.domain.models import Issue, SourceRecord
+from journeygraph.exceptions import FileOperationError, FormatError
+
+TRAJECTORY_FILE_NAME = "trajectory.json"
+_VERSION = re.compile(r"ATIF-v1\.([0-8])")
+_IDENTIFIER_INVALID = re.compile(r"[^A-Za-z0-9._:-]+")
+_MAX_IDENTIFIER = 128
+_NS_PER_MS = 1_000_000
+_EXTRA_STATUSES = frozenset({"ok", "error"})
+_LLM_COMPONENT = "chat"
+
+
+@dataclass(frozen=True, slots=True)
+class TrialResult:
+    """The parts of a Harbor trial ``result.json`` used for outcomes and anchoring."""
+
+    task: str | None
+    started_ns: int | None
+    finished_ns: int | None
+    reward: float | None
+
+
+@dataclass(frozen=True, slots=True)
+class AtifImport:
+    """Decoded records plus importer warnings that canonical validation cannot see."""
+
+    records: tuple[SourceRecord, ...]
+    warnings: tuple[Issue, ...]
+
+
+def _format_error(code: str, location: str, message: str, hint: str) -> FormatError:
+    return FormatError(f"[{code}] {location}: {message}. Fix: {hint}")
+
+
+def _warning(code: str, location: str, message: str, hint: str) -> Issue:
+    return Issue("warning", code, location, message, hint)
+
+
+def _identifier(text: str) -> str:
+    """Return a canonical identifier for ``text``, keeping it readable when possible."""
+
+    cleaned = _IDENTIFIER_INVALID.sub("-", text).strip("-._:")
+    if cleaned and len(cleaned) <= _MAX_IDENTIFIER and cleaned[0].isalnum():
+        return cleaned
+    digest = hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
+    prefix = cleaned[: _MAX_IDENTIFIER - len(digest) - 1].strip("-._:")
+    return f"{prefix}-{digest}" if prefix and prefix[0].isalnum() else f"t{digest}"
+
+
+def _parse_time_ns(value: object) -> int | None:
+    """Parse an ISO 8601 time to Unix nanoseconds; a time without offset is taken as UTC."""
+
+    if not isinstance(value, str) or not value.strip():
+        return None
+    text = value.strip()
+    try:
+        parsed = datetime.fromisoformat(text[:-1] + "+00:00" if text.endswith("Z") else text)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=UTC)
+    delta = parsed.astimezone(UTC) - datetime(1970, 1, 1, tzinfo=UTC)
+    nanoseconds = (delta.days * 86_400 + delta.seconds) * 1_000_000_000 + delta.microseconds * 1_000
+    return nanoseconds if nanoseconds >= 0 else None
+
+
+def _render_time(nanoseconds: int) -> str:
+    seconds, nanos = divmod(nanoseconds, 1_000_000_000)
+    base = datetime.fromtimestamp(seconds, tz=UTC)
+    return f"{base:%Y-%m-%dT%H:%M:%S}.{nanos:09d}Z"
+
+
+def _whole(value: object) -> int | None:
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        return None
+    return value
+
+
+def _decimal(value: object) -> Decimal | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    try:
+        parsed = Decimal(str(value))
+    except InvalidOperation:
+        return None
+    return parsed if parsed.is_finite() and parsed >= 0 else None
+
+
+def _object(value: object) -> Mapping[str, object]:
+    return value if isinstance(value, Mapping) else {}
+
+
+def _list(value: object) -> Sequence[object]:
+    return value if isinstance(value, list) else ()
+
+
+def _string(value: object) -> str | None:
+    return value.strip() if isinstance(value, str) and value.strip() else None
+
+
+def _extra_status(*holders: Mapping[str, object]) -> str:
+    for holder in holders:
+        status = _object(holder.get("extra")).get("status")
+        if isinstance(status, str) and status.casefold() in _EXTRA_STATUSES:
+            return status.casefold()
+    return "unset"
+
+
+def parse_trial_result(document: object) -> TrialResult:
+    """Read the task name, trial times, and verifier reward from a Harbor ``result.json``."""
+
+    data = _object(document)
+    task = _string(data.get("task_name"))
+    rewards = _object(_object(data.get("verifier_result")).get("rewards"))
+    reward_value = rewards.get("reward")
+    reward = (
+        float(reward_value)
+        if isinstance(reward_value, (int, float)) and not isinstance(reward_value, bool)
+        else None
+    )
+    if data.get("exception_info"):
+        reward = None
+    return TrialResult(
+        task=task,
+        started_ns=_parse_time_ns(data.get("started_at")),
+        finished_ns=_parse_time_ns(data.get("finished_at")),
+        reward=reward,
+    )
+
+
+@dataclass
+class _Builder:
+    trace_id: str
+    synthetic: bool
+    clock_ns: int
+    records: list[SourceRecord]
+    warnings: list[Issue]
+    sequence: int
+    final_metrics_on_root: bool = False
+
+    def tick(self) -> int:
+        self.clock_ns += _NS_PER_MS if self.synthetic else 1
+        return self.clock_ns
+
+    def add(self, data: dict[str, object], location: str, timestamp_ns: int) -> None:
+        record = {
+            "schema_version": "1.0",
+            "trace_id": self.trace_id,
+            "timestamp": _render_time(timestamp_ns),
+            **data,
+        }
+        self.records.append(SourceRecord(record, location, self.sequence, timestamp_ns))
+        self.sequence += 1
+
+
+def _duration_ms(start_ns: int, end_ns: int) -> Decimal:
+    """Milliseconds with microsecond precision, never negative."""
+
+    return (Decimal(max(end_ns - start_ns, 0)) / Decimal(_NS_PER_MS)).quantize(Decimal("0.001"))
+
+
+def _step_end(
+    synthetic: bool, later_times: Sequence[int | None], trial: TrialResult | None, step_ns: int
+) -> int:
+    """A step lasts until the next timed step, the last one until the trial finished."""
+
+    if synthetic:
+        return step_ns
+    next_time = next((time for time in later_times if time is not None), None)
+    if next_time is not None:
+        return next_time
+    if trial is not None and trial.finished_ns is not None:
+        return trial.finished_ns
+    return step_ns
+
+
+def _check_version(document: Mapping[str, object], location: str) -> None:
+    version = document.get("schema_version")
+    if not isinstance(version, str) or _VERSION.fullmatch(version) is None:
+        raise _format_error(
+            "unsupported_atif_version",
+            f"{location}.schema_version",
+            "schema_version must be ATIF-v1.0 through ATIF-v1.8",
+            "export with a supported Harbor ATIF version",
+        )
+    if not isinstance(document.get("steps"), list) or not isinstance(
+        document.get("agent"), Mapping
+    ):
+        raise _format_error(
+            "invalid_atif_trajectory",
+            location,
+            "a trajectory needs an agent object and a steps array",
+            "pass ATIF trajectory files, one root trajectory per file",
+        )
+
+
+def _agent_steps(steps: Sequence[object]) -> list[Mapping[str, object]]:
+    return [
+        step
+        for step in steps
+        if isinstance(step, Mapping)
+        and step.get("source") == "agent"
+        and step.get("is_copied_context") is not True
+    ]
+
+
+def _emit_trajectory(
+    builder: _Builder,
+    document: Mapping[str, object],
+    *,
+    prefix: str,
+    parent_step_id: str | None,
+    trial: TrialResult | None,
+    success_threshold: float,
+    location: str,
+    visited: set[str],
+) -> None:
+    agent = _object(document.get("agent"))
+    agent_model = _string(agent.get("model_name"))
+    agent_steps = _agent_steps(_list(document.get("steps")))
+    step_times = [_parse_time_ns(step.get("timestamp")) for step in agent_steps]
+
+    root_id = f"{prefix}agent"
+    # A subagent starts strictly after the step that launched it.
+    root_time = builder.clock_ns if parent_step_id is None else builder.tick()
+    root: dict[str, object] = {
+        "step_id": root_id,
+        "operation_type": "agent",
+        "component": _string(agent.get("name")) or "agent",
+        "duration_ms": Decimal("0.000"),
+        "status": "unset",
+    }
+    if parent_step_id is not None:
+        root["parent_step_id"] = parent_step_id
+    metadata: dict[str, object] = {}
+    if agent_model is not None:
+        metadata["model"] = agent_model
+    if (version := _string(agent.get("version"))) is not None:
+        metadata["version"] = version
+    if trial is not None and parent_step_id is None:
+        if trial.task is not None:
+            metadata["workflow"] = trial.task
+        if trial.reward is not None:
+            root["outcome"] = "success" if trial.reward >= success_threshold else "failure"
+    if metadata:
+        root["metadata"] = metadata
+
+    has_step_metrics = any(isinstance(step.get("metrics"), Mapping) for step in agent_steps)
+    if not has_step_metrics and parent_step_id is None:
+        final = _object(document.get("final_metrics"))
+        if (tokens := _whole(final.get("total_prompt_tokens"))) is not None:
+            root["input_tokens"] = tokens
+        if (tokens := _whole(final.get("total_completion_tokens"))) is not None:
+            root["output_tokens"] = tokens
+        if (cost := _decimal(final.get("total_cost_usd"))) is not None:
+            root["cost_usd"] = cost
+    root_index = len(builder.records)
+    builder.add(root, f"{location}.agent", root_time)
+
+    embedded = {
+        trajectory_id: sub
+        for sub in _list(document.get("subagent_trajectories"))
+        if isinstance(sub, Mapping)
+        and (trajectory_id := _string(sub.get("trajectory_id"))) is not None
+    }
+    referenced: set[str] = set()
+    last_time = root_time
+    for index, step in enumerate(agent_steps):
+        step_location = f"{location}.steps[{step.get('step_id')}]"
+        step_number = step.get("step_id")
+        step_key = f"{prefix}step-{step_number}" if isinstance(step_number, int) else None
+        step_key = step_key or f"{prefix}step-i{index + 1}"
+        observed = step_times[index]
+        if builder.synthetic or observed is None:
+            step_time = builder.tick()
+        else:
+            step_time = max(observed, builder.clock_ns + 1)
+            builder.clock_ns = step_time
+        duration = _duration_ms(
+            step_time, _step_end(builder.synthetic, step_times[index + 1 :], trial, step_time)
+        )
+
+        # llm_call_count == 0 marks a deterministic dispatch without a model inference.
+        inference = _whole(step.get("llm_call_count")) != 0
+        tool_parent = root_id
+        if inference:
+            llm: dict[str, object] = {
+                "step_id": step_key,
+                "parent_step_id": root_id,
+                "operation_type": "llm",
+                "component": _LLM_COMPONENT,
+                "duration_ms": duration,
+                "status": "unset",
+            }
+            model = _string(step.get("model_name")) or agent_model
+            if model is not None:
+                llm["metadata"] = {"model": model}
+            metrics = _object(step.get("metrics"))
+            if (tokens := _whole(metrics.get("prompt_tokens"))) is not None:
+                llm["input_tokens"] = tokens
+            if (tokens := _whole(metrics.get("completion_tokens"))) is not None:
+                llm["output_tokens"] = tokens
+            if (cost := _decimal(metrics.get("cost_usd"))) is not None:
+                llm["cost_usd"] = cost
+            builder.add(llm, step_location, step_time)
+            tool_parent = step_key
+
+        results = [
+            result
+            for result in _list(_object(step.get("observation")).get("results"))
+            if isinstance(result, Mapping)
+        ]
+        by_call = {
+            call_id: result
+            for result in results
+            if (call_id := _string(result.get("source_call_id"))) is not None
+        }
+        call_ids: dict[str, str] = {}
+        for call_index, call in enumerate(_list(step.get("tool_calls"))):
+            if not isinstance(call, Mapping):
+                continue
+            call_id = _string(call.get("tool_call_id"))
+            call_key = f"{step_key}.call-{call_index + 1}"
+            if call_id is not None:
+                call_ids[call_id] = call_key
+            result = by_call.get(call_id, {}) if call_id is not None else {}
+            builder.add(
+                {
+                    "step_id": call_key,
+                    "parent_step_id": tool_parent,
+                    "operation_type": "tool",
+                    "component": _string(call.get("function_name")) or "tool",
+                    "duration_ms": Decimal(0),
+                    "status": _extra_status(call, result),
+                },
+                f"{step_location}.tool_calls[{call_index}]",
+                builder.tick(),
+            )
+
+        for result in results:
+            for reference in _list(result.get("subagent_trajectory_ref")):
+                ref = _object(reference)
+                trajectory_id = _string(ref.get("trajectory_id"))
+                source_call = _string(result.get("source_call_id"))
+                sub_parent = call_ids.get(source_call, tool_parent) if source_call else tool_parent
+                if trajectory_id is not None and trajectory_id in embedded:
+                    if trajectory_id in visited or trajectory_id in referenced:
+                        continue
+                    referenced.add(trajectory_id)
+                    _emit_trajectory(
+                        builder,
+                        embedded[trajectory_id],
+                        prefix=f"{prefix}sub.{_identifier(trajectory_id)}.",
+                        parent_step_id=sub_parent,
+                        trial=None,
+                        success_threshold=success_threshold,
+                        location=f"{location}.subagent_trajectories[{trajectory_id}]",
+                        visited=visited | {trajectory_id},
+                    )
+                else:
+                    builder.warnings.append(
+                        _warning(
+                            "atif_external_subagent",
+                            f"trace[{builder.trace_id}]",
+                            "a subagent trajectory stored in another file was not imported",
+                            "embed subagent trajectories, or import their files separately",
+                        )
+                    )
+        last_time = builder.clock_ns
+
+    for trajectory_id, sub in embedded.items():
+        if trajectory_id not in referenced and trajectory_id not in visited:
+            _emit_trajectory(
+                builder,
+                sub,
+                prefix=f"{prefix}sub.{_identifier(trajectory_id)}.",
+                parent_step_id=root_id,
+                trial=None,
+                success_threshold=success_threshold,
+                location=f"{location}.subagent_trajectories[{trajectory_id}]",
+                visited=visited | {trajectory_id},
+            )
+            last_time = builder.clock_ns
+
+    if not builder.synthetic:
+        root_end = (
+            trial.finished_ns
+            if trial is not None and parent_step_id is None and trial.finished_ns is not None
+            else last_time
+        )
+        root_record = dict(builder.records[root_index].data)
+        root_record["duration_ms"] = _duration_ms(root_time, root_end)
+        old = builder.records[root_index]
+        builder.records[root_index] = SourceRecord(
+            root_record, old.location, old.sequence, old.timestamp_ns
+        )
+
+
+def map_trajectory(
+    document: object,
+    *,
+    location: str,
+    fallback_trace_id: str,
+    trial: TrialResult | None = None,
+    success_threshold: float = 1.0,
+) -> AtifImport:
+    """Map one decoded root trajectory to source records; pure, with no filesystem access."""
+
+    if not isinstance(document, Mapping):
+        raise _format_error(
+            "invalid_atif_trajectory",
+            location,
+            "a trajectory file must contain one JSON object",
+            "pass ATIF trajectory files, one root trajectory per file",
+        )
+    _check_version(document, location)
+    trace_source = (
+        _string(document.get("session_id"))
+        or _string(document.get("trajectory_id"))
+        or fallback_trace_id
+    )
+    trace_id = _identifier(trace_source)
+    steps = _agent_steps(_list(document.get("steps")))
+    synthetic = any(_parse_time_ns(step.get("timestamp")) is None for step in steps)
+    first_time = (
+        None
+        if synthetic
+        else min(
+            (t for step in steps if (t := _parse_time_ns(step.get("timestamp"))) is not None),
+            default=None,
+        )
+    )
+    if trial is not None and trial.started_ns is not None:
+        anchor = trial.started_ns if first_time is None else min(trial.started_ns, first_time)
+    else:
+        anchor = first_time if first_time is not None else 0
+    builder = _Builder(
+        trace_id=trace_id,
+        synthetic=synthetic,
+        clock_ns=anchor,
+        records=[],
+        warnings=[],
+        sequence=0,
+    )
+    if synthetic:
+        builder.warnings.append(
+            _warning(
+                "atif_synthetic_time",
+                f"trace[{trace_id}]",
+                "steps have no timestamps; they are ordered by step_id with zero durations, "
+                "so latency figures are unavailable",
+                "emit an ISO 8601 timestamp on every ATIF step to analyze latency",
+            )
+        )
+    _emit_trajectory(
+        builder,
+        document,
+        prefix="",
+        parent_step_id=None,
+        trial=trial,
+        success_threshold=success_threshold,
+        location=location,
+        visited=set(),
+    )
+    return AtifImport(tuple(builder.records), tuple(builder.warnings))
+
+
+def _trajectory_files(path: Path) -> list[Path]:
+    if path.is_file():
+        return [path]
+    if path.is_dir():
+        return sorted(
+            candidate for candidate in path.rglob(TRAJECTORY_FILE_NAME) if candidate.is_file()
+        )
+    raise FileOperationError(f"input path does not exist: {path}")
+
+
+def _read_json(path: Path, location: str) -> object:
+    try:
+        return json.loads(path.read_text(encoding="utf-8-sig"))
+    except json.JSONDecodeError as error:
+        raise _format_error(
+            "malformed_atif_json",
+            location,
+            f"file is not valid JSON (line {error.lineno}, column {error.colno})",
+            "pass complete ATIF trajectory JSON files",
+        ) from error
+    except ValueError as error:
+        raise _format_error(
+            "malformed_atif_json",
+            location,
+            "JSON value exceeds decoder limits",
+            "pass complete ATIF trajectory JSON files",
+        ) from error
+
+
+def _trial_for(trajectory: Path) -> TrialResult | None:
+    if trajectory.parent.name != "agent":
+        return None
+    result_path = trajectory.parent.parent / "result.json"
+    if not result_path.is_file():
+        return None
+    result = parse_trial_result(_read_json(result_path, "result.json"))
+    if result.task is None:
+        task = trajectory.parent.parent.name.split("__", 1)[0]
+        result = TrialResult(task or None, result.started_ns, result.finished_ns, result.reward)
+    return result
+
+
+def read_atif(path: str | Path, *, success_threshold: float = 1.0) -> AtifImport:
+    """Read one ATIF trajectory file, or every ``trajectory.json`` below a directory."""
+
+    input_path = Path(path)
+    files = _trajectory_files(input_path)
+    if not files:
+        raise _format_error(
+            "no_atif_trajectories",
+            "input",
+            f"no {TRAJECTORY_FILE_NAME} files were found below the directory",
+            "pass an ATIF trajectory file or a Harbor job directory",
+        )
+    root = input_path if input_path.is_dir() else input_path.parent
+    records: list[SourceRecord] = []
+    warnings: list[Issue] = []
+    seen: dict[str, str] = {}
+    for file in files:
+        relative = file.relative_to(root).as_posix()
+        location = f"file[{relative}]"
+        imported = map_trajectory(
+            _read_json(file, location),
+            location=location,
+            fallback_trace_id=relative.removesuffix(f"/{TRAJECTORY_FILE_NAME}"),
+            trial=_trial_for(file),
+            success_threshold=success_threshold,
+        )
+        trace_id = str(imported.records[0].data["trace_id"])
+        if trace_id in seen:
+            raise _format_error(
+                "duplicate_atif_trace",
+                location,
+                f"session_id is also used by file[{seen[trace_id]}]",
+                "import runs that reuse a session_id separately",
+            )
+        seen[trace_id] = relative
+        offset = len(records)
+        records.extend(
+            SourceRecord(
+                record.data, record.location, offset + record.sequence, record.timestamp_ns
+            )
+            for record in imported.records
+        )
+        warnings.extend(imported.warnings)
+    return AtifImport(tuple(records), tuple(warnings))
