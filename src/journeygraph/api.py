@@ -76,10 +76,10 @@ def validate_file(
 
     field_mapping = _resolve_mapping(mapping)
     selected_format = _selected_format(input_path, input_format)
-    if field_mapping is not None and (
-        selected_format.startswith("otlp") or selected_format == "atif"
-    ):
-        raise UsageError("--mapping cannot be combined with an OTLP or ATIF input format")
+    if field_mapping is not None and selected_format.startswith("otlp"):
+        raise UsageError("--mapping cannot be combined with an OTLP input format")
+    if field_mapping is not None and selected_format == "atif":
+        raise UsageError("--mapping cannot be combined with an ATIF input format")
     if success_threshold is not None and selected_format != "atif":
         raise UsageError("--success-threshold applies only to --format atif")
     importer_warnings: tuple[Issue, ...] = ()
