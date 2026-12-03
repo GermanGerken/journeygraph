@@ -137,7 +137,7 @@ file path relative to the input directory).
   file and directory reader `read_atif`), `--format atif` in readers, the API
   (`success_threshold` on `validate_file`, `analyze_file`, `compare_files`), and the CLI
   (`--success-threshold`); `--mapping` or `--preset` with `atif` is a usage error. Tests:
-  `tests_unit/ingestion/test_atif.py`, `tests_integration/ingestion/test_atif.py`,
+  `tests_unit/ingestion/test_atif_mapping.py`, `tests_integration/ingestion/test_atif_import.py`,
   `tests_functional/test_atif_cli.py`, all on synthetic data. Docs: `docs/schema.md`
   (Experimental ATIF import), `docs/cli.md`, README input table, CHANGELOG. Lint and typecheck
   pass locally; tests run in CI.

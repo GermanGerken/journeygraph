@@ -8,29 +8,31 @@ from pathlib import Path
 
 from tests_functional.helpers import CommandResult, assert_no_traceback, read_json
 
-_SECRET = "atif-cli-leak-sentinel"
+_CONTENT_SENTINEL = "atif-cli-leak-sentinel"
 
 
 def _write_run(root: Path, tool_sequences: dict[str, tuple[float, list[str]]]) -> Path:
     for trial_name, (reward, calls) in tool_sequences.items():
         agent_dir = root / trial_name / "agent"
         agent_dir.mkdir(parents=True)
-        steps: list[dict[str, object]] = [{"step_id": 1, "source": "user", "message": _SECRET}]
+        steps: list[dict[str, object]] = [
+            {"step_id": 1, "source": "user", "message": _CONTENT_SENTINEL}
+        ]
         for number, call in enumerate(calls, start=2):
             steps.append(
                 {
                     "step_id": number,
                     "source": "agent",
-                    "message": _SECRET,
+                    "message": _CONTENT_SENTINEL,
                     "tool_calls": [
                         {
                             "tool_call_id": f"c{number}",
                             "function_name": call,
-                            "arguments": {"command": _SECRET},
+                            "arguments": {"command": _CONTENT_SENTINEL},
                         }
                     ],
                     "observation": {
-                        "results": [{"source_call_id": f"c{number}", "content": _SECRET}]
+                        "results": [{"source_call_id": f"c{number}", "content": _CONTENT_SENTINEL}]
                     },
                 }
             )
@@ -70,7 +72,7 @@ def test_validate_reads_a_harbor_job_directory_without_content(
     assert "valid: 8 event(s), 2 trace(s)" in result.stdout
     assert "[atif_synthetic_time]" in result.stdout
     text = normalized.read_text(encoding="utf-8")
-    assert _SECRET not in text and _SECRET not in result.stdout
+    assert _CONTENT_SENTINEL not in text and _CONTENT_SENTINEL not in result.stdout
     outcomes = {
         json.loads(line)["trace_id"]: json.loads(line).get("outcome")
         for line in text.splitlines()

@@ -11,7 +11,7 @@ import pytest
 from journeygraph.exceptions import FormatError
 from journeygraph.ingestion.atif import TrialResult, map_trajectory, parse_trial_result
 
-_SECRET = "atif-content-leak-sentinel"
+_CONTENT_SENTINEL = "atif-content-leak-sentinel"
 
 
 def _trajectory(steps: list[dict[str, object]], **root: object) -> dict[str, object]:
@@ -31,19 +31,19 @@ def _agent_step(
     step: dict[str, object] = {
         "step_id": step_id,
         "source": "agent",
-        "message": _SECRET,
-        "reasoning_content": _SECRET,
+        "message": _CONTENT_SENTINEL,
+        "reasoning_content": _CONTENT_SENTINEL,
         "tool_calls": [
             {
                 "tool_call_id": f"c{step_id}-{index}",
                 "function_name": name,
-                "arguments": {"command": _SECRET},
+                "arguments": {"command": _CONTENT_SENTINEL},
             }
             for index, name in enumerate(calls)
         ],
         "observation": {
             "results": [
-                {"source_call_id": f"c{step_id}-{index}", "content": _SECRET}
+                {"source_call_id": f"c{step_id}-{index}", "content": _CONTENT_SENTINEL}
                 for index in range(len(calls))
             ]
         },
@@ -63,7 +63,7 @@ def test_maps_agent_inference_and_tool_steps() -> None:
     # Arrange
     document = _trajectory(
         [
-            {"step_id": 1, "source": "user", "message": _SECRET},
+            {"step_id": 1, "source": "user", "message": _CONTENT_SENTINEL},
             _agent_step(
                 2,
                 ["exec", "read_file"],
@@ -98,13 +98,13 @@ def test_maps_agent_inference_and_tool_steps() -> None:
 
 def test_content_fields_are_never_read() -> None:
     # Arrange
-    document = _trajectory([_agent_step(1, ["exec"])], notes=_SECRET)
+    document = _trajectory([_agent_step(1, ["exec"])], notes=_CONTENT_SENTINEL)
 
     # Act
     records = _records(document)
 
     # Assert
-    assert _SECRET not in json.dumps(records, default=str)
+    assert _CONTENT_SENTINEL not in json.dumps(records, default=str)
 
 
 def test_dispatch_steps_and_copied_context_produce_no_inference() -> None:
