@@ -34,7 +34,7 @@ def test_diff_reports_hand_computed_release_changes(
     result.assert_exit(0)
     assert sorted(path.name for path in output_dir.iterdir()) == ["diff.html", "diff.json"]
     diff = read_json(output_dir / "diff.json")
-    assert diff["diff_schema_version"] == "1.0"
+    assert diff["diff_schema_version"] == "1.1"
     assert [(change["kind"], change["label"]) for change in diff["changes"]] == [
         ("success_rate_change", "success among known outcomes"),
         ("category_added", "tool:rerank"),
@@ -61,6 +61,73 @@ def test_diff_reports_hand_computed_release_changes(
     html = inspect_static_html(output_dir / "diff.html")
     assert "Notable changes" in html.text
     assert "tool:rerank is new" in html.text
+
+
+def test_diff_compares_cohorts_by_metadata_key(
+    cli: Callable[..., CommandResult], fixture_dir: Path, tmp_path: Path
+) -> None:
+    # Arrange: task-a is unchanged (3 successes at 0.01 per trace); task-b goes from 2 of 3
+    # successes at 0.02 per trace to 0 of 3 at 0.04.
+    output_dir = tmp_path / "diff"
+
+    # Act
+    result = cli(
+        "diff",
+        fixture_dir / "cohort_baseline.jsonl",
+        fixture_dir / "cohort_candidate.jsonl",
+        "--cohort-key",
+        "workflow",
+        "--output-dir",
+        output_dir,
+    )
+
+    # Assert
+    result.assert_exit(0)
+    diff = read_json(output_dir / "diff.json")
+    cohorts = {item["value"]: item for item in diff["cohorts"]["items"]}
+    assert diff["cohorts"]["key"] == "workflow"
+    assert sorted(cohorts) == ["task-a", "task-b"]
+    assert cohorts["task-a"]["known_success_rate_delta"] == 0.0
+    assert cohorts["task-a"]["mean_cost_per_trace_relative_delta"] == 0.0
+    task_b = cohorts["task-b"]
+    assert task_b["status"] == "common"
+    assert (task_b["baseline"]["trace_count"], task_b["candidate"]["trace_count"]) == (3, 3)
+    assert task_b["baseline"]["mean_cost_per_trace"] == 0.02
+    assert task_b["candidate"]["mean_cost_per_trace"] == 0.04
+    assert task_b["mean_cost_per_trace_relative_delta"] == 1.0
+    assert task_b["mean_events_per_trace_delta"] == 0.0
+    assert [(change["kind"], change["label"]) for change in diff["changes"]] == [
+        ("success_rate_change", "success among known outcomes"),
+        ("cost_per_trace_change", "Mean supplied cost per trace"),
+        ("cohort_success_rate_change", "workflow=task-b"),
+        ("cohort_cost_per_trace_change", "workflow=task-b"),
+    ]
+    assert (
+        "change: In cohort workflow=task-b, mean supplied cost per trace moved from 0.02 to "
+        "0.04 (+100%)." in result.stdout
+    )
+
+    html = inspect_static_html(output_dir / "diff.html")
+    assert "Cohorts" in html.text
+    assert "task-b" in html.text
+
+
+def test_diff_without_cohort_metadata_reports_no_cohort_changes(
+    cli: Callable[..., CommandResult], fixture_dir: Path, tmp_path: Path
+) -> None:
+    # Arrange: the release fixtures carry no `cohort` metadata, so every trace lacks the key.
+    output_dir = tmp_path / "diff"
+
+    # Act
+    result = cli(
+        "diff", fixture_dir / BASELINE, fixture_dir / CANDIDATE, "--output-dir", output_dir
+    )
+
+    # Assert
+    result.assert_exit(0)
+    diff = read_json(output_dir / "diff.json")
+    assert [item["value"] for item in diff["cohorts"]["items"]] == [None]
+    assert not [change for change in diff["changes"] if change["kind"].startswith("cohort_")]
 
 
 def test_diff_is_deterministic_and_protects_inputs(

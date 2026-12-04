@@ -150,7 +150,7 @@ three-category sequences over retry-collapsed paths. `journeygraph.normalization
 applies optional outcome and first-event time filters to an accepted dataset before analysis.
 
 `journeygraph.analytics.compare` compares two analysis payloads into a `journeygraph.diff`
-payload with notable changes, and `journeygraph.analytics.rules` parses TOML rules (standard
+payload with notable changes (overall and per cohort), and `journeygraph.analytics.rules` parses TOML rules (standard
 library `tomllib`) and evaluates them against payloads. Both are pure;
 `journeygraph.reporting.diff_html` renders the comparison, and the CLI owns file reading and
 exit code `5`.

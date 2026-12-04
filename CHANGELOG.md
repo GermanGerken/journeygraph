@@ -18,6 +18,14 @@ changes may occur in minor versions, but they must be called out with migration 
   metadata `workflow`. Message, reasoning, argument, and tool-output content is never read.
   Trajectories without step timestamps are analyzed with ordering-only times and an
   `atif_synthetic_time` warning.
+- `journeygraph diff` compares cohorts: `diff.json` (`diff_schema_version` `1.1`) has a
+  `cohorts` section with, for each value of the `--cohort-key` metadata key, trace count,
+  success among known outcomes, mean events per trace, and mean cost and tokens per trace on
+  both sides, and `diff.html` has a Cohorts table. With `--cohort-key workflow` a comparison of
+  two agent versions shows which task changed. Two new notable-change kinds,
+  `cohort_success_rate_change` and `cohort_cost_per_trace_change`, follow the existing
+  thresholds and minimum support and are reported only when there are at least two named cohort
+  values.
 
 ## [0.5.0] - 2026-12-02
 

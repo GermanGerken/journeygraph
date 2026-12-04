@@ -34,6 +34,7 @@ def _report(
     p95: float | None = 100,
     variants: list[dict[str, object]] | None = None,
     transitions: list[dict[str, object]] | None = None,
+    cohorts: list[dict[str, object]] | None = None,
 ) -> dict[str, object]:
     return {
         "schema_version": "1.2",
@@ -42,12 +43,44 @@ def _report(
         "nodes": nodes,
         "transitions": transitions or [],
         "path_variants": variants or [],
+        "cohorts": {"key": "workflow", "items": cohorts or []},
         "metrics": {
             "cost_usd": {"count": cost[0], "sum": cost[1]},
             "total_tokens": {"count": 0, "sum": 0},
             "duration_ms": {"count": traces * 3, "p50": 10, "p95": p95},
         },
     }
+
+
+def _cohort(
+    value: object,
+    traces: int,
+    success: int,
+    failure: int,
+    *,
+    events: int = 0,
+    cost: tuple[int, float] = (0, 0.0),
+) -> dict[str, object]:
+    return {
+        "cohort_id": f"id-{value}",
+        "key": "workflow",
+        "value": value,
+        "trace_count": traces,
+        "event_count": events,
+        "outcomes": {"success": success, "failure": failure, "unknown": traces - success - failure},
+        "metrics": {
+            "cost_usd": {"count": cost[0], "sum": cost[1]},
+            "total_tokens": {"count": 0, "sum": 0},
+        },
+    }
+
+
+def _cohort_kinds(diff: Mapping[str, object]) -> list[tuple[str, str, str]]:
+    return [
+        (str(item["kind"]), str(item["label"]), str(item["statement"]))
+        for item in diff["changes"]  # type: ignore[union-attr]
+        if str(item["kind"]).startswith("cohort_")
+    ]
 
 
 def _kinds(diff: Mapping[str, object]) -> list[tuple[str, str]]:
@@ -192,3 +225,145 @@ def test_changes_are_capped() -> None:
 def test_min_support_must_be_positive(invalid: object) -> None:
     with pytest.raises(ValueError):
         compare_analyses({}, {}, min_support=invalid)  # type: ignore[arg-type]
+
+
+def test_cohorts_report_union_sides_and_deltas() -> None:
+    # Arrange
+    baseline = _report(
+        6,
+        4,
+        2,
+        [],
+        cohorts=[
+            _cohort("a", 4, 3, 1, events=40, cost=(4, 0.4)),
+            _cohort("gone", 2, 1, 1, events=10),
+        ],
+    )
+    candidate = _report(
+        6,
+        5,
+        1,
+        [],
+        cohorts=[
+            _cohort("a", 4, 4, 0, events=60, cost=(4, 0.6)),
+            _cohort("new", 2, 1, 0, events=8),
+        ],
+    )
+
+    # Act
+    diff = compare_analyses(baseline, candidate)
+
+    # Assert
+    section = diff["cohorts"]
+    cohorts = {item["value"]: item for item in section["items"]}  # type: ignore[index]
+    assert section["key"] == "workflow"  # type: ignore[index]
+    assert {value: item["status"] for value, item in cohorts.items()} == {
+        "a": "common",
+        "gone": "removed",
+        "new": "added",
+    }
+    common = cohorts["a"]
+    assert common["baseline"] == {
+        "trace_count": 4,
+        "known_outcomes": 4,
+        "known_success_rate": 0.75,
+        "mean_events_per_trace": 10.0,
+        "mean_cost_per_trace": 0.1,
+        "mean_total_tokens_per_trace": None,
+        "cost_present": 4,
+    }
+    assert common["known_success_rate_delta"] == 0.25
+    assert common["mean_events_per_trace_delta"] == 5.0
+    assert common["mean_cost_per_trace_relative_delta"] == pytest.approx(0.5)
+    assert cohorts["new"]["baseline"] is None
+    assert cohorts["new"]["candidate"]["known_outcomes"] == 1
+    assert cohorts["new"]["candidate"]["mean_cost_per_trace"] is None
+    assert cohorts["gone"]["known_success_rate_delta"] is None
+
+
+def test_cohort_changes_follow_thresholds_and_support() -> None:
+    # Arrange: cohort "a" moves success by 50 points and cost by +50%; "b" stays within the
+    # thresholds; traces without the key (value None) change but are not a cohort.
+    baseline = _report(
+        9,
+        6,
+        3,
+        [],
+        cohorts=[
+            _cohort("a", 4, 2, 2, cost=(4, 0.4)),
+            _cohort("b", 3, 3, 0, cost=(3, 0.3)),
+            _cohort(None, 2, 1, 1, cost=(2, 0.2)),
+        ],
+    )
+    candidate = _report(
+        9,
+        8,
+        1,
+        [],
+        cohorts=[
+            _cohort("a", 4, 4, 0, cost=(4, 0.6)),
+            _cohort("b", 3, 3, 0, cost=(3, 0.33)),
+            _cohort(None, 2, 1, 1, cost=(2, 0.8)),
+        ],
+    )
+
+    # Act
+    diff = compare_analyses(baseline, candidate)
+    strict = compare_analyses(baseline, candidate, min_support=5)
+
+    # Assert
+    assert _cohort_kinds(diff) == [
+        (
+            "cohort_success_rate_change",
+            "workflow=a",
+            "In cohort workflow=a, success among known outcomes moved from 50% to 100% "
+            "(+50 percentage points).",
+        ),
+        (
+            "cohort_cost_per_trace_change",
+            "workflow=a",
+            "In cohort workflow=a, mean supplied cost per trace moved from 0.1 to 0.15 (+50%).",
+        ),
+    ]
+    assert _cohort_kinds(strict) == []
+
+
+def test_single_cohort_adds_no_cohort_changes() -> None:
+    # Arrange: one cohort is the whole sample, which the global changes already cover.
+    baseline = _report(4, 1, 3, [], cohorts=[_cohort("only", 4, 1, 3, cost=(4, 0.4))])
+    candidate = _report(4, 4, 0, [], cohorts=[_cohort("only", 4, 4, 0, cost=(4, 0.8))])
+
+    # Act
+    diff = compare_analyses(baseline, candidate)
+
+    # Assert
+    assert ("success_rate_change", "success among known outcomes") in _kinds(diff)
+    assert _cohort_kinds(diff) == []
+
+
+def test_one_named_cohort_with_untagged_traces_adds_no_cohort_changes() -> None:
+    # Arrange: "only" is nearly the whole sample; the untagged traces are not a cohort.
+    baseline = _report(
+        5,
+        1,
+        4,
+        [],
+        cohorts=[_cohort("only", 4, 1, 3, cost=(4, 0.4)), _cohort(None, 1, 0, 1)],
+    )
+    candidate = _report(
+        5,
+        4,
+        1,
+        [],
+        cohorts=[_cohort("only", 4, 4, 0, cost=(4, 0.8)), _cohort(None, 1, 0, 1)],
+    )
+
+    # Act
+    diff = compare_analyses(baseline, candidate)
+
+    # Assert
+    assert _cohort_kinds(diff) == []
+
+
+def test_cohorts_missing_from_payloads_yield_an_empty_section() -> None:
+    assert compare_analyses({}, {})["cohorts"] == {"key": None, "items": []}
