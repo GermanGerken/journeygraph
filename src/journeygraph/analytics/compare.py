@@ -12,7 +12,7 @@ from collections.abc import Callable, Mapping, Sequence
 
 from .findings import DEFAULT_MIN_SUPPORT, wilson_bounds
 
-DIFF_SCHEMA_VERSION = "1.0"
+DIFF_SCHEMA_VERSION = "1.1"
 MAX_CHANGES = 15
 SUCCESS_RATE_THRESHOLD = 0.05
 SHARE_THRESHOLD = 0.10
@@ -28,6 +28,8 @@ _KIND_ORDER = (
     "variant_share_change",
     "cost_per_trace_change",
     "duration_p95_change",
+    "cohort_success_rate_change",
+    "cohort_cost_per_trace_change",
 )
 
 Payload = Mapping[str, object]
@@ -303,6 +305,128 @@ def _metrics(baseline: Payload, candidate: Payload) -> dict[str, object]:
     return result
 
 
+def _cohort_side(item: Mapping[str, object] | None) -> dict[str, object] | None:
+    if item is None:
+        return None
+    traces = _int(item.get("trace_count"))
+    success, known = _known(_mapping(item.get("outcomes")))
+    metrics = _mapping(item.get("metrics"))
+    cost = _mapping(metrics.get("cost_usd"))
+    tokens = _mapping(metrics.get("total_tokens"))
+    cost_present = _int(cost.get("count"))
+    return {
+        "trace_count": traces,
+        "known_outcomes": known,
+        "known_success_rate": _ratio(success, known),
+        "mean_events_per_trace": _ratio(_int(item.get("event_count")), traces),
+        "mean_cost_per_trace": _ratio(_number(cost.get("sum")) or 0.0, traces)
+        if cost_present
+        else None,
+        "mean_total_tokens_per_trace": _ratio(_number(tokens.get("sum")) or 0.0, traces)
+        if _int(tokens.get("count"))
+        else None,
+        "cost_present": cost_present,
+    }
+
+
+def _cohorts(baseline: Payload, candidate: Payload) -> dict[str, object]:
+    """Compare per-cohort outcomes, steps, tokens, and cost (for example, per task)."""
+
+    base_section, cand_section = (
+        _mapping(baseline.get("cohorts")),
+        _mapping(candidate.get("cohorts")),
+    )
+    base = {str(item.get("cohort_id")): item for item in _items(base_section.get("items"))}
+    cand = {str(item.get("cohort_id")): item for item in _items(cand_section.get("items"))}
+    rows: list[dict[str, object]] = []
+    for cohort_id in sorted(set(base) | set(cand)):
+        base_side, cand_side = _cohort_side(base.get(cohort_id)), _cohort_side(cand.get(cohort_id))
+        reference = cand.get(cohort_id) or base.get(cohort_id) or {}
+        before, after = base_side or {}, cand_side or {}
+        rows.append(
+            {
+                "cohort_id": cohort_id,
+                "key": reference.get("key"),
+                "value": reference.get("value"),
+                "status": _status(base_side, cand_side),
+                "baseline": base_side,
+                "candidate": cand_side,
+                "known_success_rate_delta": _delta(
+                    _number(before.get("known_success_rate")),
+                    _number(after.get("known_success_rate")),
+                ),
+                "mean_events_per_trace_delta": _delta(
+                    _number(before.get("mean_events_per_trace")),
+                    _number(after.get("mean_events_per_trace")),
+                ),
+                "mean_cost_per_trace_relative_delta": _relative(
+                    _number(before.get("mean_cost_per_trace")),
+                    _number(after.get("mean_cost_per_trace")),
+                ),
+            }
+        )
+    return {"key": cand_section.get("key", base_section.get("key")), "items": rows}
+
+
+def _cohort_name(cohort: Mapping[str, object]) -> str:
+    return f"{cohort.get('key')}={cohort.get('value')}"
+
+
+def _cohort_changes(diff: Mapping[str, object], min_support: int) -> list[dict[str, object]]:
+    # Traces without the cohort key (value null) are not a cohort of their own, and a single
+    # named cohort is (nearly) the whole sample, which the global changes already describe.
+    named = [
+        cohort
+        for cohort in _items(_mapping(diff.get("cohorts")).get("items"))
+        if cohort.get("value") is not None
+    ]
+    if len(named) < 2:
+        return []
+    changes: list[dict[str, object]] = []
+    for cohort in named:
+        if cohort.get("status") != "common":
+            continue
+        name = _cohort_name(cohort)
+        base, cand = _mapping(cohort.get("baseline")), _mapping(cohort.get("candidate"))
+        delta = _number(cohort.get("known_success_rate_delta"))
+        if (
+            delta is not None
+            and abs(delta) >= SUCCESS_RATE_THRESHOLD
+            and min(_int(base.get("known_outcomes")), _int(cand.get("known_outcomes")))
+            >= min_support
+        ):
+            changes.append(
+                _change(
+                    "cohort_success_rate_change",
+                    str(cohort["cohort_id"]),
+                    name,
+                    delta,
+                    f"In cohort {name}, success among known outcomes moved from "
+                    f"{_percent(_number(base.get('known_success_rate')))} to "
+                    f"{_percent(_number(cand.get('known_success_rate')))} "
+                    f"({_signed_points(delta)}).",
+                )
+            )
+        relative = _number(cohort.get("mean_cost_per_trace_relative_delta"))
+        if (
+            relative is not None
+            and abs(relative) >= RELATIVE_THRESHOLD
+            and min(_int(base.get("trace_count")), _int(cand.get("trace_count"))) >= min_support
+        ):
+            changes.append(
+                _change(
+                    "cohort_cost_per_trace_change",
+                    str(cohort["cohort_id"]),
+                    name,
+                    relative,
+                    f"In cohort {name}, mean supplied cost per trace moved from "
+                    f"{base.get('mean_cost_per_trace'):g} to "
+                    f"{cand.get('mean_cost_per_trace'):g} ({relative:+.0%}).",
+                )
+            )
+    return changes
+
+
 def _change(
     kind: str, subject: str, label: str, effect: float, statement: str
 ) -> dict[str, object]:
@@ -451,6 +575,7 @@ def _changes(diff: Mapping[str, object], min_support: int) -> list[dict[str, obj
                 )
             )
 
+    changes.extend(_cohort_changes(diff, min_support))
     changes.sort(
         key=lambda change: (
             _KIND_ORDER.index(str(change["kind"])),
@@ -504,6 +629,7 @@ def compare_analyses(
             "variant_id",
         ),
         "metrics": _metrics(baseline, candidate),
+        "cohorts": _cohorts(baseline, candidate),
     }
     diff["changes"] = _changes(diff, min_support)
     return diff

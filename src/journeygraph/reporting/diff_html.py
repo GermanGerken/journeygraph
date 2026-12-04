@@ -120,6 +120,29 @@ def render_diff_html(diff: Mapping[str, object]) -> str:
         for name, values in _mapping(diff.get("metrics")).items()
         if name != "present_counts"
     ]
+    cohort_section = _mapping(diff.get("cohorts"))
+    cohort_rows = [
+        (
+            "(missing)" if item.get("value") is None else str(item.get("value")),
+            item.get("status", ""),
+            _number(_mapping(item.get("baseline")).get("trace_count")),
+            _number(_mapping(item.get("candidate")).get("trace_count")),
+            _percent(_mapping(item.get("baseline")).get("known_success_rate")),
+            _percent(_mapping(item.get("candidate")).get("known_success_rate")),
+            _number(_mapping(item.get("baseline")).get("mean_events_per_trace")),
+            _number(_mapping(item.get("candidate")).get("mean_events_per_trace")),
+            _number(_mapping(item.get("baseline")).get("mean_cost_per_trace")),
+            _number(_mapping(item.get("candidate")).get("mean_cost_per_trace")),
+            _relative(item.get("mean_cost_per_trace_relative_delta")),
+        )
+        for item in _items(cohort_section.get("items"))
+    ]
+    cohort_key = cohort_section.get("key")
+    cohort_note = (
+        f"Traces grouped by metadata <code>{escape(str(cohort_key))}</code>."
+        if cohort_key is not None
+        else "No cohort key was set."
+    )
     cards = "".join(
         f'<article class="card"><span>{escape(label)}</span><strong>{escape(value)}</strong></article>'
         for label, value in (
@@ -158,6 +181,7 @@ def render_diff_html(diff: Mapping[str, object]) -> str:
   <section id="outcomes"><h2>Outcomes</h2>{_table(("Outcome", "Baseline", "Candidate", "Change"), outcome_rows, "No outcomes available.")}</section>
   <section id="categories"><h2>Operation categories</h2>{_table(("Category", "Status", "Baseline traces", "Candidate traces", "Baseline errors", "Candidate errors", "Baseline success", "Candidate success"), category_rows, "No categories available.")}</section>
   <section id="variants"><h2>Path variants</h2>{_table(("Variant", "Status", "Baseline share", "Candidate share", "Change"), variant_rows, "No path variants available.")}</section>
+  <section id="cohorts"><h2>Cohorts</h2><p class="note">{cohort_note}</p>{_table(("Value", "Status", "Baseline traces", "Candidate traces", "Baseline success", "Candidate success", "Baseline events per trace", "Candidate events per trace", "Baseline cost per trace", "Candidate cost per trace", "Cost change"), cohort_rows, "No cohorts available.")}</section>
   <section id="metrics"><h2>Metrics</h2>{_table(("Metric", "Baseline", "Candidate", "Relative change"), metric_rows, "No metrics available.")}</section>
   <script type="application/json" id="journeygraph-diff">{embedded}</script>
   <footer>Generated locally by JourneyGraph. No trace data was transmitted.</footer>

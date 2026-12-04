@@ -167,8 +167,9 @@ Compare two exports analyzed with identical options:
 journeygraph diff last-week.jsonl this-week.jsonl --output-dir release-diff
 ```
 
-`diff.json` and `diff.html` report outcome, category, transition, path-variant, and metric
-differences, with a ranked list of notable changes. To fail a CI or evaluation job on
+`diff.json` and `diff.html` report outcome, category, transition, path-variant, cohort, and
+metric differences, with a ranked list of notable changes. Add `--cohort-key workflow` to see the
+same comparison per task or workflow. To fail a CI or evaluation job on
 journey-level rules, describe them in TOML and run `check`:
 
 ```bash

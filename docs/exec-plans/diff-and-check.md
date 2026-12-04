@@ -148,3 +148,25 @@ CLI, which mutation runs do not execute.
 
 Follow-ups: a packaged GitHub Action around `check`, a graph-diff SVG, and tighter unit
 oracles for change statements.
+
+## Amendment: per-cohort comparison (diff schema 1.1)
+
+Added on 2026-12-04 after comparing two agent-harness variants on three evaluation tasks: the
+overall diff pooled the tasks, so a +73% cost change on one task appeared as +31% overall and
+the affected task was not named.
+
+- The analysis payload already groups traces by `--cohort-key`; `compare_analyses` now adds a
+  `cohorts` section (union by `cohort_id`, statuses as for categories) and bumps
+  `diff_schema_version` to `1.1`. The change is additive.
+- Per side: `trace_count`, `known_outcomes`, `known_success_rate`, `mean_events_per_trace`,
+  `mean_cost_per_trace`, `mean_total_tokens_per_trace`, and `cost_present`; deltas for success
+  and events per trace and the relative cost change.
+- Notable changes `cohort_success_rate_change` and `cohort_cost_per_trace_change` reuse the
+  success (5 points) and relative (20%) thresholds and rank after the global kinds. They are
+  skipped when fewer than two named cohort values exist (one named cohort is nearly the whole
+  sample), for cohorts present on one side only, and for the `null` cohort (traces without the
+  key).
+- Tests: unit tests for the section, thresholds, support, the single-cohort and missing-key
+  cases; a functional test with two two-task fixtures (`cohort_baseline.jsonl`,
+  `cohort_candidate.jsonl`); the release-fixture test now also checks that a missing cohort key
+  adds no cohort changes.
