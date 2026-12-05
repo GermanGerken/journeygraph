@@ -3,7 +3,7 @@
 This short living plan implements the first item of Stage 4 of the product roadmap: let users
 analyze OpenTelemetry Collector file-exporter output without a conversion script.
 
-Status: **implemented and merged in #29.** Approved by the owner on 2026-11-08 as part of the
+Status: **implemented and merged in #29; released in 0.2.0.** Approved by the owner on 2026-11-08 as part of the
 product roadmap.
 
 ## Purpose and observable outcome

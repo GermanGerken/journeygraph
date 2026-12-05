@@ -50,7 +50,7 @@ claimed as a supported development interface.
 | `make mutation` | Mutate selected normalization, graph, analytics, and reporting logic. |
 | `make benchmark` | Run the deterministic local scenario with 2,000 traces and 12 steps. |
 | `make verify` | Run formatting, lint, types, coverage, wheel smoke, docs, and security gates. |
-| `make clean` | Remove the local `build`, `dist`, and `htmlcov` directories. |
+| `make clean` | Remove local build, test, and mutation outputs: `build`, `dist`, `htmlcov`, `artifacts`, `mutants`, the pytest, mypy, Ruff, and Hypothesis caches, and `.coverage*` files. |
 
 `make verify` does not include mutation testing or benchmarking. Run those explicitly when
 required by the execution plan or release checklist. Dependency auditing may need advisory

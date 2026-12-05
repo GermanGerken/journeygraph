@@ -6,7 +6,7 @@ declarative TOML file maps source fields to the canonical `journeygraph.event/v1
 the existing validation runs. It does not change the canonical schema, identities, analysis
 payload, or the privacy boundary.
 
-Status: **implemented on `feat/field-mapping`; awaiting review.** Approved by the owner on
+Status: **implemented and merged in #31; released in 0.3.0.** Approved by the owner on
 2026-11-08 with the proposed defaults.
 
 ## Purpose and observable outcome

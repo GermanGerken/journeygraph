@@ -6,7 +6,7 @@ statistics, a small set of deterministic ranked findings, and a layered, outcome
 layout. It does not change ingestion, normalization, outcome reconciliation, stable identities,
 or the privacy boundary.
 
-Status: **implemented on `feat/readable-report`; awaiting review.** Approved by the owner on
+Status: **implemented and merged in #26; released in 0.2.0.** Approved by the owner on
 2026-11-08 with the proposed defaults (`min_support` 3, no demo change, 60-category cap).
 
 ## Purpose and observable outcome

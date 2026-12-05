@@ -5,7 +5,7 @@ from "my own export" to a first report. `journeygraph inspect` reads a sample of
 CSV, or Parquet file, describes its fields without printing their values, and writes a draft
 field mapping (see [field-mapping.md](field-mapping.md)) for the user to review.
 
-Status: **implemented on `feat/inspect`; awaiting review.** Approved by the owner on
+Status: **implemented and merged in #33; released in 0.3.0.** Approved by the owner on
 2026-11-08 with the proposed defaults.
 
 ## Purpose and observable outcome

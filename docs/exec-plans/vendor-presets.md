@@ -6,7 +6,7 @@ writing a mapping. It ships packaged, reviewed [field mappings](field-mapping.md
 name, plus one small mapping extension that Langfuse timestamps require. It adds no vendor
 code path: presets are ordinary mapping documents applied by the existing mapper.
 
-Status: **implemented on `feat/vendor-presets`; awaiting review.** Approved by the owner on
+Status: **implemented and merged in #34; released in 0.3.0.** Approved by the owner on
 2026-11-08 with the proposed defaults.
 
 ## Purpose and observable outcome
