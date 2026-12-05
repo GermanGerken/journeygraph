@@ -351,6 +351,7 @@ def test_analysis_matches_packaged_schema_and_public_key_contract() -> None:
         "config",
         "totals",
         "outcomes",
+        "scores",
         "nodes",
         "transitions",
         "entries",
@@ -475,6 +476,7 @@ def test_analysis_matches_packaged_schema_and_public_key_contract() -> None:
         "outcomes",
         "outcome_rates",
         "metrics",
+        "scores",
     }
     metrics = _mapping(analysis["metrics"])
     assert set(metrics) == {

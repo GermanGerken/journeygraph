@@ -87,6 +87,7 @@ class CanonicalEvent:
     input_tokens: int | None
     output_tokens: int | None
     cost_usd: Decimal | None
+    score: Decimal | None = None
     metadata: Mapping[str, str | int | float | bool | None] = field(
         default_factory=lambda: MappingProxyType({})
     )
@@ -149,6 +150,7 @@ class CanonicalEvent:
                 "cost_usd",
                 decimal_to_json_number(self.cost_usd) if self.cost_usd is not None else None,
             ),
+            ("score", decimal_to_json_number(self.score) if self.score is not None else None),
         )
         result.update({key: value for key, value in optional if value is not None})
         if self.metadata:

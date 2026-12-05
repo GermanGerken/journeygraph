@@ -28,6 +28,7 @@ recognized fields still have to satisfy the canonical validation rules below.
 | `input_tokens` | no | Non-negative whole number no greater than `1000000000000000`. |
 | `output_tokens` | no | Non-negative whole number no greater than `1000000000000000`. |
 | `cost_usd` | no | Finite non-negative decimal number no greater than `1000000000000000`. |
+| `score` | no | Evaluation score of the trace, a finite number from `0` to `1` (for example a grader's reward). The last score in a trace applies, as with `outcome`. A value above `1` is rejected (`score_out_of_range`). |
 | `metadata` | no | Object whose retained values are string, number, boolean, or null; filtering rules are described in [Privacy](privacy.md). |
 
 Boolean values are not accepted as numeric fields. NaN, positive or negative infinity,
@@ -142,7 +143,7 @@ environment = "resource.deployment.environment"
 | Version | `mapping_version = "1"` is required. `schema_version` is implied and cannot be mapped. |
 | Paths | Dots separate nested object keys; a double-quoted segment may contain dots (`attributes."tool.name"`). A `[N]` suffix indexes an array, and `[-1]` is its last element (`parent_run_ids[-1]`); an index outside the array is a missing value. A top-level key equal to the whole path (for example a CSV column `metadata.env`) is matched first. Arrays are not traversed. |
 | Coverage | `trace_id`, `step_id`, `timestamp`, `operation_type`, `component`, `duration_ms`, and `status` must each come from `[fields]`, `[constants]`, or (for the duration) `[duration]`. A field cannot be both mapped and constant; `timestamp` cannot be a constant. |
-| Optional fields | `parent_step_id`, `outcome`, `input_tokens`, `output_tokens`, and `cost_usd`; a missing optional path leaves the field absent. |
+| Optional fields | `parent_step_id`, `outcome`, `input_tokens`, `output_tokens`, `cost_usd`, and `score`; a missing optional path leaves the field absent. |
 | Missing values | A required field whose path is absent in a record is a `mapped_field_missing` error naming the record location and source path. |
 | Timestamps | `iso8601` passes the value through unchanged (RFC 3339 strings or timezone-aware Parquet timestamps). `utc_naive` reads `YYYY-MM-DD HH:MM:SS[.fraction]` (or with `T`) with up to nine fractional digits and no offset as UTC, and rejects values that carry an offset. Epoch units accept integers, decimal strings, and floats (by their shortest representation), convert exactly to nanoseconds, and must not need sub-nanosecond precision. |
 | Durations | `[duration] field` with `unit` other than `ms` must be numeric. `start`/`end` subtract two instants in the timestamp unit; a negative result is rejected by canonical validation. `[duration]` and `fields.duration_ms` are mutually exclusive. |
@@ -404,7 +405,7 @@ successful. `failure`, `dropoff`, and `handoff` require an explicit outcome valu
 
 ## Analysis schema
 
-`analysis.json` is a UTF-8 JSON object with `schema_version: "1.2"`. The packaged
+`analysis.json` is a UTF-8 JSON object with `schema_version: "1.3"`. The packaged
 [`analysis-v1.schema.json`](../src/journeygraph/schemas/analysis-v1.schema.json) describes the
 complete record shapes and required fields. Its public top-level sections are:
 
@@ -414,6 +415,7 @@ complete record shapes and required fields. Its public top-level sections are:
 | `config` | Meaning-changing options, currently the cohort key. |
 | `totals` | Input records, accepted events, traces, nodes, transitions, unique transitions, paths, and warnings. |
 | `outcomes` | Reconciled outcome `counts` and trace-level `rates`. |
+| `scores` | Summary of per-trace evaluation scores (`count`, `missing_count`, `sum`, `min`, `max`, `mean`, `p50`, `p95`): one value per trace that has a `score`; traces without one are counted as missing. Added in schema 1.3. |
 | `nodes` | Stable node IDs, labels, categories, event counts, trace counts, `error_event_count`, per-category `metrics` (`duration_ms`, `total_tokens`, `cost_usd`), and `trace_outcomes` of the traces that visit the category. |
 | `transitions` | Source/target IDs and labels, chronological-adjacency `weight`, distinct `trace_count`, and `trace_outcomes` of the traces that contain the transition. |
 | `entries`, `terminals` | First and last node counts across traces. |
@@ -423,7 +425,7 @@ complete record shapes and required fields. Its public top-level sections are:
 | `failure_points` | Technical error-event and explicit terminal-failure locations. |
 | `dropoff_points` | Terminal traces with an explicit `dropoff` outcome; historical source fields remain schema-compatible. |
 | `path_comparison` | Successful versus non-successful trace and path counts. |
-| `cohorts` | Configured metadata key, missing/conflicting counts, per-value outcomes, and per-value event-level metrics. |
+| `cohorts` | Configured metadata key, missing/conflicting counts, per-value outcomes, per-value event-level metrics, and per-value `scores`. |
 | `metrics` | Global event-level duration, token, and cost summaries. |
 | `warnings` | Stable structured data-quality and privacy issues. |
 | `findings` | `config` (`min_support`, `max_items`) and up to ten ranked association-only `items`. |

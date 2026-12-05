@@ -114,6 +114,7 @@ def _check_json_contracts() -> list[str]:
         "config",
         "totals",
         "outcomes",
+        "scores",
         "nodes",
         "transitions",
         "entries",

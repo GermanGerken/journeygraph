@@ -10,6 +10,14 @@ changes may occur in minor versions, but they must be called out with migration 
 
 ### Added
 
+- Optional event field `score`: an evaluation score of the trace from 0 to 1, such as a grader's
+  reward. The last score in a trace applies. `analysis.json` (schema `1.3`) adds a `scores`
+  summary overall and per cohort, `report.html` shows the mean score, and `journeygraph diff`
+  (`diff_schema_version` `1.2`) reports the mean score and its change overall and per cohort,
+  with `score_change` and `cohort_score_change` notable changes at 0.05. `--format atif` sets the
+  root score from the Harbor verifier reward when it lies between 0 and 1 (rounded to 12
+  decimals). Field mappings accept `score`. Older JourneyGraph versions drop the field with an
+  `unknown_field_excluded` warning.
 - Experimental `--format atif` input for Agent Trajectory Interchange Format files written by
   the Harbor evaluation framework (`ATIF-v1.0` to `ATIF-v1.8`). A file or a Harbor job
   directory becomes one trace per trajectory: the agent, one `llm` step per model inference
