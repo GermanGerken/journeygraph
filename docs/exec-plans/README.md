@@ -20,7 +20,7 @@ status line says where the work stands.
 | [`instrumented-trace-harness.md`](instrumented-trace-harness.md) | A reproducible, privacy-gated corpus from official OpenTelemetry and OpenInference instrumentation | #23 | test data only |
 | [`readable-report.md`](readable-report.md) | Per-node and per-transition statistics, ranked findings, a layered graph (analysis schema 1.1) | #26 | 0.2.0 |
 | [`path-variants.md`](path-variants.md) | Path variants, recurring sequences, trace filters (analysis schema 1.2) | #27 | 0.2.0 |
-| [`diff-and-check.md`](diff-and-check.md) | `journeygraph diff` and `journeygraph check`; amended for cohorts (#51) and the evaluation score (#52) | #28 | 0.2.0; amendments unreleased |
+| [`diff-and-check.md`](diff-and-check.md) | `journeygraph diff` and `journeygraph check`; amended for cohorts (#51) and the evaluation score (#52) | #28 | 0.2.0; amendments 0.6.0 |
 | [`collector-jsonl.md`](collector-jsonl.md) | The `otlp-jsonl` input for Collector file-exporter output | #29 | 0.2.0 |
 | [`field-mapping.md`](field-mapping.md) | Declarative TOML field mappings (`--mapping`) | #31 | 0.3.0 |
 | [`inspect-command.md`](inspect-command.md) | `journeygraph inspect`: describe an export and draft a mapping | #33 | 0.3.0 |
@@ -28,4 +28,4 @@ status line says where the work stands.
 | [`langsmith-preset.md`](langsmith-preset.md) | The LangSmith runs preset and array indexes in mapping paths | #36 | 0.3.0 |
 | [`otlp-protobuf.md`](otlp-protobuf.md) | Binary OTLP protobuf input through a standard-library decoder | #36 | 0.3.0 |
 | [`genai-model-neutral-component.md`](genai-model-neutral-component.md) | One model-neutral component for GenAI inference spans | #47 | 0.5.0 |
-| [`atif-import.md`](atif-import.md) | The `atif` input for Harbor agent trajectories | #50 | unreleased |
+| [`atif-import.md`](atif-import.md) | The `atif` input for Harbor agent trajectories | #50 | 0.6.0 |

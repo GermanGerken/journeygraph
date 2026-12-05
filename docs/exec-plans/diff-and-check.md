@@ -7,7 +7,7 @@ evaluates declarative thresholds. It reuses the existing analysis payload (schem
 not change ingestion, normalization, identities, or the privacy boundary.
 
 Status: **implemented and merged in #28; released in 0.2.0.** Amended by #51 (cohorts) and
-#52 (evaluation score), not yet released. Approved by the owner on 2026-11-08 as part of the
+#52 (evaluation score), released in 0.6.0. Approved by the owner on 2026-11-08 as part of the
 product roadmap.
 
 ## Purpose and observable outcome
