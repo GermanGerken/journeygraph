@@ -1,7 +1,7 @@
 # ATIF Trajectory Import ExecPlan
 
 Status: **implemented and merged in #50** (2026-12-03); owner chose option A for all three
-decisions. Not yet released.
+decisions. Released in 0.6.0.
 
 ## Purpose and observable outcome
 

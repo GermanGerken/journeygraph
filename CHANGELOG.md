@@ -8,16 +8,10 @@ changes may occur in minor versions, but they must be called out with migration 
 
 ## Unreleased
 
+## [0.6.0] - 2026-12-05
+
 ### Added
 
-- Optional event field `score`: an evaluation score of the trace from 0 to 1, such as a grader's
-  reward. The last score in a trace applies. `analysis.json` (schema `1.3`) adds a `scores`
-  summary overall and per cohort, `report.html` shows the mean score, and `journeygraph diff`
-  (`diff_schema_version` `1.2`) reports the mean score and its change overall and per cohort,
-  with `score_change` and `cohort_score_change` notable changes at 0.05. `--format atif` sets the
-  root score from the Harbor verifier reward when it lies between 0 and 1 (rounded to 12
-  decimals). Field mappings accept `score`. Older JourneyGraph versions drop the field with an
-  `unknown_field_excluded` warning.
 - Experimental `--format atif` input for Agent Trajectory Interchange Format files written by
   the Harbor evaluation framework (`ATIF-v1.0` to `ATIF-v1.8`). A file or a Harbor job
   directory becomes one trace per trajectory: the agent, one `llm` step per model inference
@@ -26,17 +20,33 @@ changes may occur in minor versions, but they must be called out with migration 
   metadata `workflow`. Message, reasoning, argument, and tool-output content is never read.
   Trajectories without step timestamps are analyzed with ordering-only times and an
   `atif_synthetic_time` warning.
-- `journeygraph diff` compares cohorts: `diff.json` (`diff_schema_version` `1.1`) has a
-  `cohorts` section with, for each value of the `--cohort-key` metadata key, trace count,
-  success among known outcomes, mean events per trace, and mean cost and tokens per trace on
-  both sides, and `diff.html` has a Cohorts table. With `--cohort-key workflow` a comparison of
-  two agent versions shows which task changed. Two new notable-change kinds,
-  `cohort_success_rate_change` and `cohort_cost_per_trace_change`, follow the existing
-  thresholds and minimum support and are reported only when there are at least two named cohort
-  values.
+- `journeygraph diff` compares cohorts: `diff.json` has a `cohorts` section with, for each value
+  of the `--cohort-key` metadata key, trace count, success among known outcomes, mean events per
+  trace, and mean cost and tokens per trace on both sides, and `diff.html` has a Cohorts table.
+  With `--cohort-key workflow` a comparison of two agent versions shows which task changed. Two
+  new notable-change kinds, `cohort_success_rate_change` and `cohort_cost_per_trace_change`,
+  follow the existing thresholds and minimum support and are reported only when there are at
+  least two named cohort values.
+- Optional event field `score`: an evaluation score of the trace from 0 to 1, such as a grader's
+  reward. The last score in a trace applies. `analysis.json` adds a `scores` summary overall and
+  per cohort, `report.html` shows the mean score, and `journeygraph diff` reports the mean score
+  and its change overall and per cohort, with `score_change` and `cohort_score_change` notable
+  changes at 0.05. `--format atif` sets the root score from the Harbor verifier reward when it
+  lies between 0 and 1 (rounded to 12 decimals). Field mappings accept `score`. Older
+  JourneyGraph versions drop the field with an `unknown_field_excluded` warning.
 
 ### Changed
 
+- `analysis.json` is now `schema_version` `1.3` (adds the required `scores` section and per-cohort
+  `scores`), and `diff.json` is `diff_schema_version` `1.2` (adds `cohorts`,
+  `metrics.mean_score`, score counts in `metrics.present_counts`, and three notable-change
+  kinds). Existing fields keep their names and meaning.
+
+  **Migration:** consumers that check `schema_version == "1.2"` or validate `analysis.json`
+  against a stored copy of the 1.2 schema must accept `1.3` (the packaged
+  `analysis-v1.schema.json` describes it). `diff.json` consumers that check
+  `diff_schema_version` must accept `1.2`. A stored 0.5.0 `analysis.json` can still be compared
+  through the Python API; its mean scores are `null`.
 - The optional `parquet` extra now accepts pyarrow 26 (`>=25.0.0,<27`); CI tests pyarrow
   26.0.1.
 
