@@ -7,6 +7,7 @@ import json
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from decimal import Decimal
 from itertools import pairwise
 
 from journeygraph.graph import AggregateGraph, build_graph, stable_node_id, stable_path_id
@@ -38,7 +39,7 @@ class _TraceView:
     outcome: str
     outcome_source: str
     path_id: str
-    score: object | None = None
+    score: Decimal | None = None
 
 
 def _rate(numerator: int, denominator: int) -> float:
@@ -68,17 +69,17 @@ def _outcome_payload(counter: Mapping[str, int], denominator: int) -> dict[str, 
     }
 
 
-def _trace_score(events: Sequence[EventLike]) -> object | None:
+def _trace_score(events: Sequence[EventLike]) -> Decimal | None:
     """Return the last score supplied in a trace, as outcomes use the last explicit value."""
 
-    scores = [score for event in events if (score := getattr(event, "score", None)) is not None]
+    scores = [event.score for event in events if event.score is not None]
     return scores[-1] if scores else None
 
 
 def _scores(views: Sequence[_TraceView]) -> dict[str, object]:
     """Summarize per-trace evaluation scores; traces without a score count as missing."""
 
-    return summarize_metric(view.score for view in views)  # type: ignore[misc]
+    return summarize_metric(view.score for view in views)
 
 
 def _trace_views(dataset: DatasetLike) -> tuple[_TraceView, ...]:

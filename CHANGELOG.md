@@ -40,6 +40,14 @@ changes may occur in minor versions, but they must be called out with migration 
 - The optional `parquet` extra now accepts pyarrow 26 (`>=25.0.0,<27`); CI tests pyarrow
   26.0.1.
 
+### Fixed
+
+- `report.html` showed success in the Chronological paths and Cohorts tables as a raw
+  fraction (`0.666667`) and outcomes as a Python mapping (`{'success': 2, ...}`). Both
+  tables now show success among known outcomes as "2 of 3 (67%)", like the other
+  sections, and outcomes as "success 2 · unknown 1". Percentages in `report.html` and
+  `diff.html` no longer round a partial rate to 0% or 100% ("<1%", ">99%").
+
 ## [0.5.0] - 2026-12-02
 
 ### Changed

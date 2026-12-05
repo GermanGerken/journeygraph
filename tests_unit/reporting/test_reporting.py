@@ -105,7 +105,7 @@ def test_html_uses_nested_cohort_outcome_rate() -> None:
     html = render_html(report)
 
     # Assert
-    assert "<td>alpha</td><td>1</td><td>1</td>" in html
+    assert "<td>alpha</td><td>1</td><td>1 of 1 (100%)</td><td>—</td><td>success 1</td>" in html
 
 
 def test_html_uses_neutral_chronological_labels_and_shows_unknown_outcomes() -> None:
@@ -336,3 +336,52 @@ def test_category_table_handles_missing_statistics() -> None:
         f"<td>{cell}</td>" for cell in ("tool:bare", 0, 0, "—", "—", "—", "—", "—", 0)
     )
     assert bare_row in html
+
+
+def test_paths_and_cohorts_show_known_success_and_readable_outcomes() -> None:
+    # Arrange: 999 of 1,000 known outcomes succeed; one cohort nests its counts.
+    report = _report()
+    report["paths"] = [
+        {
+            "labels": ["tool:Search"],
+            "count": 1003,
+            "success_rate": 0.996,
+            "outcomes": {"success": 999, "failure": 1, "unknown": 3},
+        }
+    ]
+    report["cohorts"] = {
+        "items": [
+            {
+                "value": "beta",
+                "trace_count": 3,
+                "outcomes": {"counts": {"success": 2, "unknown": 1}},
+            }
+        ]
+    }
+
+    # Act
+    html = render_html(report)
+
+    # Assert: never "100%" for a partial rate, and no raw Python mapping text.
+    assert "<td>999 of 1000 (&gt;99%)</td><td>success 999 · failure 1 · unknown 3</td>" in html
+    assert (
+        "<td>beta</td><td>3</td><td>2 of 2 (100%)</td><td>—</td><td>success 2 · unknown 1</td>"
+        in html
+    )
+    assert "{&#x27;" not in html
+
+
+def test_rates_without_known_outcomes_and_tiny_rates_are_explicit() -> None:
+    # Arrange
+    report = _report()
+    report["paths"] = [
+        {"labels": ["tool:Search"], "count": 2, "outcomes": {"unknown": 2}},
+        {"labels": ["tool:Other"], "count": 500, "outcomes": {"success": 1, "failure": 499}},
+    ]
+
+    # Act
+    html = render_html(report)
+
+    # Assert
+    assert "<td>tool:Search</td><td>2</td><td>—</td><td>unknown 2</td>" in html
+    assert "<td>1 of 500 (&lt;1%)</td>" in html

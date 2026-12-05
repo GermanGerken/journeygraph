@@ -46,6 +46,9 @@ class EventLike(Protocol):
     def cost_usd(self) -> Decimal | None: ...
 
     @property
+    def score(self) -> Decimal | None: ...
+
+    @property
     def metadata(self) -> Mapping[str, object]: ...
 
 

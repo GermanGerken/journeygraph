@@ -67,7 +67,9 @@ def test_demo_is_complete_deterministic_and_revalidatable(
 
     for artifact in ANALYSIS_ARTIFACTS:
         assert (first_output / artifact).read_bytes() == (second_output / artifact).read_bytes()
-    inspect_static_html(first_output / "report.html")
+    report = inspect_static_html(first_output / "report.html")
+    assert "Success of known outcomes" in report.text
+    assert "{'success'" not in report.text, "outcome counts must not render as a Python mapping"
     inspect_safe_svg(first_output / "graph.svg")
 
     source_candidates = [
