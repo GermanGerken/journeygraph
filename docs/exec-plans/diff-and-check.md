@@ -170,3 +170,25 @@ the affected task was not named.
   cases; a functional test with two two-task fixtures (`cohort_baseline.jsonl`,
   `cohort_candidate.jsonl`); the release-fixture test now also checks that a missing cohort key
   adds no cohort changes.
+
+## Amendment: evaluation score (event `score`, analysis 1.3, diff 1.2)
+
+Added on 2026-12-05. Agent evaluations often grade a run with partial credit (a reward between 0
+and 1). Turning that into success or failure with a threshold hid real changes and created false
+ones: in a three-task harness ablation, rewards of 0.296 and 0.313 on one task became "success
+moved from 0% to 100%", while the mean reward did not move (0.414 on both sides).
+
+- **Event field.** Optional `score`, a finite number from 0 to 1, parsed like the other decimal
+  fields; above 1 is a `score_out_of_range` error. The event schema stays `1.0`: the field is
+  additive, and older versions drop it with an `unknown_field_excluded` warning.
+- **Trace score.** The last score in a trace, mirroring how the last explicit outcome wins.
+- **Analysis 1.3.** Top-level `scores` and per-cohort `scores` reuse the metric summary shape
+  (count, missing count, sum, min, max, mean, p50, p95), one value per trace.
+- **Diff 1.2.** `metrics.mean_score` with delta and relative delta, `present_counts.*.score`; per
+  cohort `mean_score`, `score_present`, `mean_score_delta`. Notable changes `score_change` and
+  `cohort_score_change` at an absolute 0.05 with `min_support` scored traces on both sides; they
+  rank right after the matching success-rate kinds.
+- **ATIF.** The root event gets `score` from the trial reward when it lies in [0, 1], rounded to
+  12 decimals because rewards such as 0.2666666666666667 exceed the 15-digit number contract.
+- **Not in this change.** `check` rules on the score (a minimum mean score, a maximum drop) and a
+  confidence interval for the mean-score difference; both are natural follow-ups.

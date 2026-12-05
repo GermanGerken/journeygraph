@@ -301,3 +301,57 @@ def test_aware_datetime_is_normalized_to_the_utc_timezone_object() -> None:
     accepted = dataset.events[0]
     assert accepted.timestamp == datetime(2026, 7, 21, 12, 0, 0, 123456, tzinfo=UTC)
     assert accepted.timestamp.tzinfo is UTC
+
+
+from decimal import Decimal  # noqa: E402
+
+
+def _scored(score: object) -> dict[str, object]:
+    return {
+        "schema_version": "1.0",
+        "trace_id": "t",
+        "step_id": "s",
+        "timestamp": "2026-01-01T00:00:00Z",
+        "operation_type": "agent",
+        "component": "harness",
+        "duration_ms": 1,
+        "status": "ok",
+        "outcome": "success",
+        "score": score,
+    }
+
+
+@pytest.mark.parametrize("score", [0, 0.25, "0.5", 1])
+def test_score_in_range_is_kept_and_serialized(score: object) -> None:
+    # Act
+    dataset = normalize_records([SourceRecord(_scored(score), "line 1", 1)], input_format="jsonl")
+
+    # Assert
+    event = dataset.events[0]
+    assert event.score == Decimal(str(score))
+    assert event.to_dict()["score"] == pytest.approx(float(Decimal(str(score))))
+
+
+@pytest.mark.parametrize(
+    ("score", "code"),
+    [
+        (1.5, "score_out_of_range"),
+        (-0.1, "invalid_numeric_value"),
+        ("high", "invalid_numeric_value"),
+        (True, "invalid_numeric_value"),
+    ],
+)
+def test_invalid_score_rejects_the_record(score: object, code: str) -> None:
+    # Act
+    with pytest.raises(ValidationError) as caught:
+        normalize_records([SourceRecord(_scored(score), "line 1", 1)], input_format="jsonl")
+
+    # Assert
+    assert code in {issue.code for issue in caught.value.issues}
+
+
+def test_missing_score_is_omitted_from_output() -> None:
+    record = _scored(None)
+    dataset = normalize_records([SourceRecord(record, "line 1", 1)], input_format="jsonl")
+    assert dataset.events[0].score is None
+    assert "score" not in dataset.events[0].to_dict()

@@ -129,6 +129,8 @@ def render_diff_html(diff: Mapping[str, object]) -> str:
             _number(_mapping(item.get("candidate")).get("trace_count")),
             _percent(_mapping(item.get("baseline")).get("known_success_rate")),
             _percent(_mapping(item.get("candidate")).get("known_success_rate")),
+            _number(_mapping(item.get("baseline")).get("mean_score")),
+            _number(_mapping(item.get("candidate")).get("mean_score")),
             _number(_mapping(item.get("baseline")).get("mean_events_per_trace")),
             _number(_mapping(item.get("candidate")).get("mean_events_per_trace")),
             _number(_mapping(item.get("baseline")).get("mean_cost_per_trace")),
@@ -143,6 +145,7 @@ def render_diff_html(diff: Mapping[str, object]) -> str:
         if cohort_key is not None
         else "No cohort key was set."
     )
+    mean_score = _mapping(_mapping(diff.get("metrics")).get("mean_score"))
     cards = "".join(
         f'<article class="card"><span>{escape(label)}</span><strong>{escape(value)}</strong></article>'
         for label, value in (
@@ -151,6 +154,14 @@ def render_diff_html(diff: Mapping[str, object]) -> str:
             ("Baseline success", _percent(success.get("baseline"))),
             ("Candidate success", _percent(success.get("candidate"))),
             ("Change", _points(success.get("delta"))),
+            *(
+                (
+                    ("Baseline mean score", _number(mean_score.get("baseline"))),
+                    ("Candidate mean score", _number(mean_score.get("candidate"))),
+                )
+                if mean_score.get("baseline") is not None or mean_score.get("candidate") is not None
+                else ()
+            ),
         )
     )
     embedded = serialize_embedded_analysis(diff)
@@ -181,7 +192,7 @@ def render_diff_html(diff: Mapping[str, object]) -> str:
   <section id="outcomes"><h2>Outcomes</h2>{_table(("Outcome", "Baseline", "Candidate", "Change"), outcome_rows, "No outcomes available.")}</section>
   <section id="categories"><h2>Operation categories</h2>{_table(("Category", "Status", "Baseline traces", "Candidate traces", "Baseline errors", "Candidate errors", "Baseline success", "Candidate success"), category_rows, "No categories available.")}</section>
   <section id="variants"><h2>Path variants</h2>{_table(("Variant", "Status", "Baseline share", "Candidate share", "Change"), variant_rows, "No path variants available.")}</section>
-  <section id="cohorts"><h2>Cohorts</h2><p class="note">{cohort_note}</p>{_table(("Value", "Status", "Baseline traces", "Candidate traces", "Baseline success", "Candidate success", "Baseline events per trace", "Candidate events per trace", "Baseline cost per trace", "Candidate cost per trace", "Cost change"), cohort_rows, "No cohorts available.")}</section>
+  <section id="cohorts"><h2>Cohorts</h2><p class="note">{cohort_note}</p>{_table(("Value", "Status", "Baseline traces", "Candidate traces", "Baseline success", "Candidate success", "Baseline mean score", "Candidate mean score", "Baseline events per trace", "Candidate events per trace", "Baseline cost per trace", "Candidate cost per trace", "Cost change"), cohort_rows, "No cohorts available.")}</section>
   <section id="metrics"><h2>Metrics</h2>{_table(("Metric", "Baseline", "Candidate", "Relative change"), metric_rows, "No metrics available.")}</section>
   <script type="application/json" id="journeygraph-diff">{embedded}</script>
   <footer>Generated locally by JourneyGraph. No trace data was transmitted.</footer>

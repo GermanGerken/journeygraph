@@ -39,7 +39,7 @@ def test_analysis_matches_manual_totals_paths_and_transitions(
     analysis = analyze_dataset(analytical_dataset)
 
     # Assert
-    assert analysis["schema_version"] == ANALYSIS_SCHEMA_VERSION == "1.2"
+    assert analysis["schema_version"] == ANALYSIS_SCHEMA_VERSION == "1.3"
     assert analysis["totals"] == {
         "input_records": 20,
         "events": 18,
@@ -357,3 +357,50 @@ def test_retries_and_loops_require_the_same_component_as_well_as_operation(
     # Assert
     assert analysis["retries"] == []
     assert analysis["loops"] == []
+
+
+from journeygraph.domain import SourceRecord  # noqa: E402
+from journeygraph.normalization import normalize_records  # noqa: E402
+
+
+def test_trace_score_is_the_last_supplied_and_summarized_per_cohort() -> None:
+    # Arrange: trace a has two scores (the last wins), b has one, c has none.
+    rows = []
+    for trace_id, cohort, scores in (("a", "x", (0.2, 0.8)), ("b", "x", (0.4,)), ("c", "y", ())):
+        rows.append({"trace_id": trace_id, "step_id": "s0", "cohort": cohort})
+        rows += [
+            {"trace_id": trace_id, "step_id": f"s{n}", "cohort": cohort, "score": score}
+            for n, score in enumerate(scores, start=1)
+        ]
+    records = [
+        SourceRecord(
+            {
+                "schema_version": "1.0",
+                "trace_id": row["trace_id"],
+                "step_id": row["step_id"],
+                "timestamp": f"2026-01-01T00:00:0{index % 10}Z",
+                "operation_type": "agent",
+                "component": "harness",
+                "duration_ms": 1,
+                "status": "ok",
+                "outcome": "success",
+                "metadata": {"cohort": row["cohort"]},
+                **({"score": row["score"]} if "score" in row else {}),
+            },
+            f"line {index + 1}",
+            index + 1,
+        )
+        for index, row in enumerate(rows)
+    ]
+    dataset = normalize_records(records, input_format="jsonl")
+
+    # Act
+    analysis = analyze_dataset(dataset)
+
+    # Assert
+    scores = analysis["scores"]
+    assert (scores["count"], scores["missing_count"]) == (2, 1)
+    assert scores["mean"] == 0.6
+    cohorts = {item["value"]: item for item in analysis["cohorts"]["items"]}
+    assert cohorts["x"]["scores"]["mean"] == 0.6
+    assert cohorts["y"]["scores"]["count"] == 0

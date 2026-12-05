@@ -34,7 +34,7 @@ def test_diff_reports_hand_computed_release_changes(
     result.assert_exit(0)
     assert sorted(path.name for path in output_dir.iterdir()) == ["diff.html", "diff.json"]
     diff = read_json(output_dir / "diff.json")
-    assert diff["diff_schema_version"] == "1.1"
+    assert diff["diff_schema_version"] == "1.2"
     assert [(change["kind"], change["label"]) for change in diff["changes"]] == [
         ("success_rate_change", "success among known outcomes"),
         ("category_added", "tool:rerank"),
@@ -128,6 +128,43 @@ def test_diff_without_cohort_metadata_reports_no_cohort_changes(
     diff = read_json(output_dir / "diff.json")
     assert [item["value"] for item in diff["cohorts"]["items"]] == [None]
     assert not [change for change in diff["changes"] if change["kind"].startswith("cohort_")]
+
+
+def test_diff_reports_mean_score_changes_that_outcomes_hide(
+    cli: Callable[..., CommandResult], fixture_dir: Path, tmp_path: Path
+) -> None:
+    # Arrange: every trace keeps its outcome; task-b's score falls from 0.6 to 0.3 on all
+    # three traces, so the overall mean falls from 0.75 to 0.6.
+    output_dir = tmp_path / "diff"
+
+    # Act
+    result = cli(
+        "diff",
+        fixture_dir / "score_baseline.jsonl",
+        fixture_dir / "score_candidate.jsonl",
+        "--cohort-key",
+        "workflow",
+        "--output-dir",
+        output_dir,
+    )
+
+    # Assert
+    result.assert_exit(0)
+    diff = read_json(output_dir / "diff.json")
+    assert diff["metrics"]["mean_score"]["baseline"] == 0.75
+    assert diff["metrics"]["mean_score"]["candidate"] == 0.6
+    assert diff["metrics"]["present_counts"]["candidate"]["score"] == 6
+    cohorts = {item["value"]: item for item in diff["cohorts"]["items"]}
+    assert cohorts["task-a"]["mean_score_delta"] == 0.0
+    assert cohorts["task-b"]["mean_score_delta"] == -0.3
+    assert [(change["kind"], change["label"]) for change in diff["changes"]] == [
+        ("score_change", "mean score"),
+        ("cohort_score_change", "workflow=task-b"),
+    ]
+    assert "change: Mean score moved from 0.750 to 0.600 (-0.150)." in result.stdout
+
+    html = inspect_static_html(output_dir / "diff.html")
+    assert "Candidate mean score" in html.text
 
 
 def test_diff_is_deterministic_and_protects_inputs(

@@ -52,6 +52,16 @@ def _sort_number(value: object) -> float:
     return 0.0
 
 
+def _mean_score(section: Mapping[str, object]) -> str:
+    """Format the mean per-trace score of an analysis or cohort, or a dash without scores."""
+
+    scores = section.get("scores")
+    mean = scores.get("mean") if isinstance(scores, Mapping) else None
+    if isinstance(mean, bool) or not isinstance(mean, (int, float)):
+        return "—"
+    return f"{mean:.3f}"
+
+
 def _table(headers: Sequence[str], rows: Sequence[Sequence[object]], empty: str) -> str:
     if not rows:
         return f'<p class="empty">{escape(empty)}</p>'
@@ -265,6 +275,7 @@ def render_html(report: Mapping[str, object]) -> str:
             ("Handoff", outcome_values.get("handoff", 0)),
             ("Drop-off", outcome_values.get("dropoff", 0)),
             ("Unknown", outcome_values.get("unknown", 0)),
+            *((("Mean score", _mean_score(report)),) if _mean_score(report) != "—" else ()),
         )
     )
     frequent_paths = sorted(
@@ -334,6 +345,7 @@ def render_html(report: Mapping[str, object]) -> str:
             cohort.get("value", cohort.get("cohort", "")),
             cohort.get("trace_count", cohort.get("traces", cohort.get("count", 0))),
             _success_rate(cohort),
+            _mean_score(cohort),
             cohort.get("outcomes", {}),
         )
         for cohort in cohorts
@@ -405,7 +417,7 @@ def render_html(report: Mapping[str, object]) -> str:
     <section id="failures"><h2>Error and explicit-failure points</h2>{_table(("Category", "Error events", "Terminal failures", "Traces"), point_rows, "No error or explicit-failure points detected.")}</section>
     <section id="dropoffs"><h2>Drop-off points</h2>{_table(("Category", "Traces"), dropoff_rows, "No drop-off points detected.")}</section>
   </div>
-  <section id="cohorts"><h2>Cohorts</h2>{_table(("Value", "Traces", "Success rate", "Outcomes"), cohort_rows, "No retained cohort values available.")}</section>
+  <section id="cohorts"><h2>Cohorts</h2>{_table(("Value", "Traces", "Success rate", "Mean score", "Outcomes"), cohort_rows, "No retained cohort values available.")}</section>
   <section id="metrics"><h2>Metrics</h2>{_table(("Metric", "Present", "Missing", "Total", "Mean", "P95"), metric_rows, "No metric summaries available.")}</section>
   <section id="quality"><h2>Data-quality and privacy warnings</h2>{_table(("Code", "Location", "Observation", "Correction"), warning_rows, "No warnings.")}</section>
   <section id="privacy"><h2>Privacy and sharing</h2><p>JourneyGraph excludes unknown and sensitive metadata by policy, but retained labels, identifiers, timestamps, cohorts, and rare paths may still be sensitive. Inspect this local file before sharing it. Redaction is not anonymization.</p></section>

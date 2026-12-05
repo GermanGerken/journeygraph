@@ -12,15 +12,17 @@ from collections.abc import Callable, Mapping, Sequence
 
 from .findings import DEFAULT_MIN_SUPPORT, wilson_bounds
 
-DIFF_SCHEMA_VERSION = "1.1"
+DIFF_SCHEMA_VERSION = "1.2"
 MAX_CHANGES = 15
 SUCCESS_RATE_THRESHOLD = 0.05
+SCORE_THRESHOLD = 0.05
 SHARE_THRESHOLD = 0.10
 ERROR_RATE_THRESHOLD = 0.10
 RELATIVE_THRESHOLD = 0.20
 _PRECISION = 12
 _KIND_ORDER = (
     "success_rate_change",
+    "score_change",
     "category_added",
     "category_removed",
     "category_share_change",
@@ -29,6 +31,7 @@ _KIND_ORDER = (
     "cost_per_trace_change",
     "duration_p95_change",
     "cohort_success_rate_change",
+    "cohort_score_change",
     "cohort_cost_per_trace_change",
 )
 
@@ -79,6 +82,10 @@ def _relative(baseline: float | None, candidate: float | None) -> float | None:
 
 def _percent(value: float | None) -> str:
     return "n/a" if value is None else f"{value:.0%}"
+
+
+def _score(value: float | None) -> str:
+    return "n/a" if value is None else f"{value:.3f}"
 
 
 def _signed_points(value: float) -> str:
@@ -277,8 +284,10 @@ def _metric_side(report: Payload) -> dict[str, float | int | None]:
         else None,
         "duration_p50_ms": _number(duration.get("p50")),
         "duration_p95_ms": _number(duration.get("p95")),
+        "mean_score": _number(_mapping(report.get("scores")).get("mean")),
         "cost_present": cost_present,
         "duration_present": _int(duration.get("count")),
+        "score_present": _int(_mapping(report.get("scores")).get("count")),
     }
 
 
@@ -290,6 +299,7 @@ def _metrics(baseline: Payload, candidate: Payload) -> dict[str, object]:
         "mean_total_tokens_per_trace",
         "duration_p50_ms",
         "duration_p95_ms",
+        "mean_score",
     ):
         base_value, cand_value = _number(base[name]), _number(cand[name])
         result[name] = {
@@ -299,8 +309,16 @@ def _metrics(baseline: Payload, candidate: Payload) -> dict[str, object]:
             "relative_delta": _relative(base_value, cand_value),
         }
     result["present_counts"] = {
-        "baseline": {"cost": base["cost_present"], "duration": base["duration_present"]},
-        "candidate": {"cost": cand["cost_present"], "duration": cand["duration_present"]},
+        "baseline": {
+            "cost": base["cost_present"],
+            "duration": base["duration_present"],
+            "score": base["score_present"],
+        },
+        "candidate": {
+            "cost": cand["cost_present"],
+            "duration": cand["duration_present"],
+            "score": cand["score_present"],
+        },
     }
     return result
 
@@ -326,6 +344,8 @@ def _cohort_side(item: Mapping[str, object] | None) -> dict[str, object] | None:
         if _int(tokens.get("count"))
         else None,
         "cost_present": cost_present,
+        "mean_score": _number(_mapping(item.get("scores")).get("mean")),
+        "score_present": _int(_mapping(item.get("scores")).get("count")),
     }
 
 
@@ -354,6 +374,9 @@ def _cohorts(baseline: Payload, candidate: Payload) -> dict[str, object]:
                 "known_success_rate_delta": _delta(
                     _number(before.get("known_success_rate")),
                     _number(after.get("known_success_rate")),
+                ),
+                "mean_score_delta": _delta(
+                    _number(before.get("mean_score")), _number(after.get("mean_score"))
                 ),
                 "mean_events_per_trace_delta": _delta(
                     _number(before.get("mean_events_per_trace")),
@@ -407,6 +430,23 @@ def _cohort_changes(diff: Mapping[str, object], min_support: int) -> list[dict[s
                     f"({_signed_points(delta)}).",
                 )
             )
+        score_delta = _number(cohort.get("mean_score_delta"))
+        if (
+            score_delta is not None
+            and abs(score_delta) >= SCORE_THRESHOLD
+            and min(_int(base.get("score_present")), _int(cand.get("score_present"))) >= min_support
+        ):
+            changes.append(
+                _change(
+                    "cohort_score_change",
+                    str(cohort["cohort_id"]),
+                    name,
+                    score_delta,
+                    f"In cohort {name}, mean score moved from "
+                    f"{_score(_number(base.get('mean_score')))} to "
+                    f"{_score(_number(cand.get('mean_score')))} ({score_delta:+.3f}).",
+                )
+            )
         relative = _number(cohort.get("mean_cost_per_trace_relative_delta"))
         if (
             relative is not None
@@ -458,6 +498,30 @@ def _changes(diff: Mapping[str, object], min_support: int) -> list[dict[str, obj
                 f"Success among known outcomes moved from "
                 f"{_percent(_number(success.get('baseline')))} to "
                 f"{_percent(_number(success.get('candidate')))} ({_signed_points(delta)}).",
+            )
+        )
+
+    metrics = _mapping(diff.get("metrics"))
+    present = _mapping(metrics.get("present_counts"))
+    score = _mapping(metrics.get("mean_score"))
+    score_delta = _number(score.get("delta"))
+    if (
+        score_delta is not None
+        and abs(score_delta) >= SCORE_THRESHOLD
+        and min(
+            _int(_mapping(present.get("baseline")).get("score")),
+            _int(_mapping(present.get("candidate")).get("score")),
+        )
+        >= min_support
+    ):
+        changes.append(
+            _change(
+                "score_change",
+                "scores",
+                "mean score",
+                score_delta,
+                f"Mean score moved from {_score(_number(score.get('baseline')))} to "
+                f"{_score(_number(score.get('candidate')))} ({score_delta:+.3f}).",
             )
         )
 
@@ -546,8 +610,6 @@ def _changes(diff: Mapping[str, object], min_support: int) -> list[dict[str, obj
                 )
             )
 
-    metrics = _mapping(diff.get("metrics"))
-    present = _mapping(metrics.get("present_counts"))
     base_present, cand_present = (
         _mapping(present.get("baseline")),
         _mapping(present.get("candidate")),

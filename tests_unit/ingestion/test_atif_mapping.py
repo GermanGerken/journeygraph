@@ -350,3 +350,18 @@ def test_invalid_numbers_and_times_are_ignored_not_guessed() -> None:
     llm = dict(imported.records[1].data)
     assert not {"input_tokens", "output_tokens", "cost_usd"} & set(llm)
     assert [warning.code for warning in imported.warnings] == ["atif_synthetic_time"]
+
+
+@pytest.mark.parametrize(
+    ("reward", "expected"),
+    [(0.2666666666666667, Decimal("0.266666666667")), (1.0, Decimal("1.0")), (3.0, None)],
+)
+def test_reward_in_range_becomes_the_root_score(reward: float, expected: Decimal | None) -> None:
+    # Arrange
+    trial = TrialResult(task="demo/task", started_ns=None, finished_ns=None, reward=reward)
+
+    # Act
+    root = _records(_trajectory([_agent_step(1, [])]), trial=trial)[0]
+
+    # Assert
+    assert root.get("score") == expected

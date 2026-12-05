@@ -35,6 +35,7 @@ def _report(
     variants: list[dict[str, object]] | None = None,
     transitions: list[dict[str, object]] | None = None,
     cohorts: list[dict[str, object]] | None = None,
+    scores: tuple[int, float | None] = (0, None),
 ) -> dict[str, object]:
     return {
         "schema_version": "1.2",
@@ -44,6 +45,7 @@ def _report(
         "transitions": transitions or [],
         "path_variants": variants or [],
         "cohorts": {"key": "workflow", "items": cohorts or []},
+        "scores": {"count": scores[0], "mean": scores[1]},
         "metrics": {
             "cost_usd": {"count": cost[0], "sum": cost[1]},
             "total_tokens": {"count": 0, "sum": 0},
@@ -60,6 +62,7 @@ def _cohort(
     *,
     events: int = 0,
     cost: tuple[int, float] = (0, 0.0),
+    scores: tuple[int, float | None] = (0, None),
 ) -> dict[str, object]:
     return {
         "cohort_id": f"id-{value}",
@@ -72,6 +75,7 @@ def _cohort(
             "cost_usd": {"count": cost[0], "sum": cost[1]},
             "total_tokens": {"count": 0, "sum": 0},
         },
+        "scores": {"count": scores[0], "mean": scores[1]},
     }
 
 
@@ -271,6 +275,8 @@ def test_cohorts_report_union_sides_and_deltas() -> None:
         "mean_cost_per_trace": 0.1,
         "mean_total_tokens_per_trace": None,
         "cost_present": 4,
+        "mean_score": None,
+        "score_present": 0,
     }
     assert common["known_success_rate_delta"] == 0.25
     assert common["mean_events_per_trace_delta"] == 5.0
@@ -367,3 +373,59 @@ def test_one_named_cohort_with_untagged_traces_adds_no_cohort_changes() -> None:
 
 def test_cohorts_missing_from_payloads_yield_an_empty_section() -> None:
     assert compare_analyses({}, {})["cohorts"] == {"key": None, "items": []}
+
+
+def test_mean_score_change_follows_threshold_and_support() -> None:
+    # Arrange
+    baseline = _report(4, 4, 0, [], scores=(4, 0.70))
+    moved = _report(4, 4, 0, [], scores=(4, 0.62))
+    nearly = _report(4, 4, 0, [], scores=(4, 0.66))
+
+    # Act
+    diff = compare_analyses(baseline, moved)
+
+    # Assert
+    metric = diff["metrics"]["mean_score"]  # type: ignore[index]
+    assert metric["delta"] == pytest.approx(-0.08)
+    assert ("score_change", "mean score") in _kinds(diff)
+    statement = next(c["statement"] for c in diff["changes"] if c["kind"] == "score_change")  # type: ignore[union-attr]
+    assert statement == "Mean score moved from 0.700 to 0.620 (-0.080)."
+    assert ("score_change", "mean score") not in _kinds(compare_analyses(baseline, nearly))
+    assert ("score_change", "mean score") not in _kinds(
+        compare_analyses(baseline, moved, min_support=5)
+    )
+
+
+def test_scores_missing_on_one_side_give_no_score_change() -> None:
+    diff = compare_analyses(_report(4, 4, 0, []), _report(4, 4, 0, [], scores=(4, 0.5)))
+    assert diff["metrics"]["mean_score"]["delta"] is None  # type: ignore[index]
+    assert all(kind != "score_change" for kind, _ in _kinds(diff))
+
+
+def test_cohort_score_change_is_reported_per_cohort() -> None:
+    # Arrange: cohort a falls by 0.2; cohort b moves by 0.01.
+    baseline = _report(
+        6,
+        6,
+        0,
+        [],
+        cohorts=[_cohort("a", 3, 3, 0, scores=(3, 0.8)), _cohort("b", 3, 3, 0, scores=(3, 0.5))],
+    )
+    candidate = _report(
+        6,
+        6,
+        0,
+        [],
+        cohorts=[_cohort("a", 3, 3, 0, scores=(3, 0.6)), _cohort("b", 3, 3, 0, scores=(3, 0.51))],
+    )
+
+    # Act
+    diff = compare_analyses(baseline, candidate)
+
+    # Assert
+    cohorts = {item["value"]: item for item in diff["cohorts"]["items"]}  # type: ignore[index]
+    assert cohorts["a"]["mean_score_delta"] == pytest.approx(-0.2)
+    assert cohorts["a"]["baseline"]["score_present"] == 3
+    assert [(kind, label) for kind, label, _ in _cohort_kinds(diff)] == [
+        ("cohort_score_change", "workflow=a")
+    ]

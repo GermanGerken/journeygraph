@@ -25,7 +25,7 @@ from .findings import DEFAULT_MIN_SUPPORT, build_findings
 from .metrics import summarize_metric
 from .variants import path_variants, sequence_patterns
 
-ANALYSIS_SCHEMA_VERSION = "1.2"
+ANALYSIS_SCHEMA_VERSION = "1.3"
 _STANDARD_OUTCOMES = ("success", "failure", "handoff", "dropoff", "unknown")
 
 
@@ -38,6 +38,7 @@ class _TraceView:
     outcome: str
     outcome_source: str
     path_id: str
+    score: object | None = None
 
 
 def _rate(numerator: int, denominator: int) -> float:
@@ -67,6 +68,19 @@ def _outcome_payload(counter: Mapping[str, int], denominator: int) -> dict[str, 
     }
 
 
+def _trace_score(events: Sequence[EventLike]) -> object | None:
+    """Return the last score supplied in a trace, as outcomes use the last explicit value."""
+
+    scores = [score for event in events if (score := getattr(event, "score", None)) is not None]
+    return scores[-1] if scores else None
+
+
+def _scores(views: Sequence[_TraceView]) -> dict[str, object]:
+    """Summarize per-trace evaluation scores; traces without a score count as missing."""
+
+    return summarize_metric(view.score for view in views)  # type: ignore[misc]
+
+
 def _trace_views(dataset: DatasetLike) -> tuple[_TraceView, ...]:
     views: list[_TraceView] = []
     for trace in dataset.traces:
@@ -82,6 +96,7 @@ def _trace_views(dataset: DatasetLike) -> tuple[_TraceView, ...]:
                 outcome=text(trace.outcome),
                 outcome_source=text(trace.outcome_source),
                 path_id=stable_path_id(node_ids),
+                score=_trace_score(events),
             )
         )
     return tuple(views)
@@ -394,6 +409,7 @@ def _cohorts(views: Sequence[_TraceView], cohort_key: str | None) -> dict[str, o
                 "outcomes": _outcome_counts(cohort_outcomes),
                 "outcome_rates": _outcome_rates(cohort_outcomes, len(cohort_views)),
                 "metrics": _metrics(events),
+                "scores": _scores(cohort_views),
             }
         )
     items.sort(key=lambda item: str(item["cohort_id"]))
@@ -463,6 +479,7 @@ def analyze_dataset(
             "warnings": len(dataset.warnings),
         },
         "outcomes": _outcome_payload(outcomes, len(views)),
+        "scores": _scores(views),
         "nodes": _node_payloads(graph, views),
         "transitions": _transition_payloads(graph, views),
         "entries": _point_payload(entries, labels),

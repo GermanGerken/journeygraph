@@ -86,7 +86,7 @@ A compact part of `analysis.json` looks like this for the packaged demo:
 
 ```json
 {
-  "schema_version": "1.2",
+  "schema_version": "1.3",
   "totals": {
     "events": 45,
     "nodes": 13,

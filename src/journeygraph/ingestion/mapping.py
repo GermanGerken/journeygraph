@@ -28,7 +28,14 @@ _REQUIRED = (
     "duration_ms",
     "status",
 )
-_OPTIONAL = ("parent_step_id", "outcome", "input_tokens", "output_tokens", "cost_usd")
+_OPTIONAL = (
+    "parent_step_id",
+    "outcome",
+    "input_tokens",
+    "output_tokens",
+    "cost_usd",
+    "score",
+)
 _FIELDS = (*_REQUIRED, *_OPTIONAL)
 _VALUE_MAP_FIELDS = ("status", "outcome", "operation_type")
 _TABLES = frozenset(

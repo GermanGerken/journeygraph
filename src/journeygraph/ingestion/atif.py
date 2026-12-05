@@ -265,6 +265,9 @@ def _emit_trajectory(
             metadata["workflow"] = trial.task
         if trial.reward is not None:
             root["outcome"] = "success" if trial.reward >= success_threshold else "failure"
+            if 0 <= trial.reward <= 1:
+                # Rewards such as 0.2666666666666667 exceed the 15-digit number contract.
+                root["score"] = Decimal(str(round(trial.reward, 12)))
     if metadata:
         root["metadata"] = metadata
 

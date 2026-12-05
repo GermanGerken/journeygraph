@@ -81,6 +81,7 @@ _KNOWN_FIELDS = _REQUIRED_FIELDS | {
     "input_tokens",
     "output_tokens",
     "cost_usd",
+    "score",
     "metadata",
 }
 _OUTCOMES = frozenset({"success", "failure", "handoff", "dropoff", "unknown"})
@@ -372,9 +373,22 @@ def _parse_event(
     output_tokens, output_issue = _parse_integer(
         data.get("output_tokens"), field="output_tokens", location=location
     )
+    score, score_issue = _parse_decimal(
+        data.get("score"), field="score", location=location, required=False
+    )
+    if score is not None and score > 1:
+        score, score_issue = (
+            None,
+            _error(
+                "score_out_of_range",
+                f"{location}.score",
+                "score must be between 0 and 1",
+                "scale an evaluation score to the range 0 to 1, or omit the field",
+            ),
+        )
     errors.extend(
         issue
-        for issue in (duration_issue, cost_issue, input_issue, output_issue)
+        for issue in (duration_issue, cost_issue, input_issue, output_issue, score_issue)
         if issue is not None
     )
 
@@ -452,6 +466,7 @@ def _parse_event(
             input_tokens=input_tokens,
             output_tokens=output_tokens,
             cost_usd=cost_usd,
+            score=score,
             metadata=MappingProxyType(metadata),
             timestamp_ns=timestamp_ns,
         ),

@@ -249,17 +249,23 @@ journeygraph diff last-week.jsonl this-week.jsonl --output-dir release-diff
 ```
 
 Both inputs are analyzed with identical options, then compared. The command writes
-`diff.json` (`diff_schema_version: "1.1"`) and a static, escaped `diff.html`, and prints each
+`diff.json` (`diff_schema_version: "1.2"`) and a static, escaped `diff.html`, and prints each
 notable change. The comparison covers outcome rates, success among known outcomes with a 95%
 Newcombe interval for the difference, categories (added, removed, common; trace share, error
-rate, p95 duration, success), transitions, path variants, cohorts, and mean cost, tokens, and
-duration.
+rate, p95 duration, success), transitions, path variants, cohorts, and mean score, cost,
+tokens, and duration.
+
+When events carry a `score` (an evaluation score from 0 to 1, such as a grader's reward), the
+comparison reports the mean per-trace score overall (`metrics.mean_score`) and per cohort
+(`mean_score`, `mean_score_delta`). Unlike success among known outcomes, it does not depend on a
+success threshold, so a partial-credit change from 0.296 to 0.313 is a +0.017 score change, not a
+failure turning into a success.
 
 Cohorts group traces by the metadata key `--cohort-key` (default `cohort`), so
 `--cohort-key workflow` compares each task or workflow on its own. For each cohort value the
 `cohorts` section reports the status (added, removed, common) and, per side, trace count,
-known outcomes, success among known outcomes, mean events per trace, and mean supplied cost and
-tokens per trace, with the success and events-per-trace deltas and the relative cost change.
+known outcomes, success among known outcomes, mean score, mean events per trace, and mean supplied
+cost and tokens per trace, with the success and events-per-trace deltas and the relative cost change.
 Traces without the key form one cohort with value `null`.
 
 ```bash
@@ -268,12 +274,14 @@ journeygraph diff gate-off.jsonl gate-on.jsonl --output-dir gate-diff \
 ```
 
 Notable changes (at most 15) are emitted when success among known outcomes moves by at least 5
-percentage points, a category appears or disappears in at least `--min-support` traces, a
+percentage points, the mean score moves by at least 0.05 (with at least `--min-support` scored
+traces on both sides), a category appears or disappears in at least `--min-support` traces, a
 category's trace share or error-event rate moves by at least 10 points, a path variant's share
 moves by at least 10 points, or mean cost per trace or event p95 duration changes by at least
 20%. With at least two named cohort values, a cohort present on both sides also produces a
 change when its success among known outcomes moves by at least 5 points (with at least
-`--min-support` known outcomes on both sides) or its mean cost per trace changes by at least 20%
+`--min-support` known outcomes on both sides), its mean score moves by at least 0.05 (with at
+least `--min-support` scored traces on both sides), or its mean cost per trace changes by at least 20%
 (with at least `--min-support` traces on both sides); traces without the cohort key never do.
 Changes describe differences between two samples, not their causes.
 
