@@ -6,7 +6,8 @@ release?" and let teams gate CI or evaluation runs on journey-level rules. It ad
 evaluates declarative thresholds. It reuses the existing analysis payload (schema 1.2) and does
 not change ingestion, normalization, identities, or the privacy boundary.
 
-Status: **implemented and merged in #28.** Approved by the owner on 2026-11-08 as part of the
+Status: **implemented and merged in #28; released in 0.2.0.** Amended by #51 (cohorts) and
+#52 (evaluation score), not yet released. Approved by the owner on 2026-11-08 as part of the
 product roadmap.
 
 ## Purpose and observable outcome

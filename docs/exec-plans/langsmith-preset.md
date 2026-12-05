@@ -4,8 +4,8 @@ This short living plan completes the vendor item of Stage 4: a packaged, experim
 `langsmith-runs` preset next to the Langfuse and Phoenix presets
 ([vendor-presets.md](vendor-presets.md)), and the one mapping extension it needs.
 
-Status: **implemented on `feat/stage4-complete`; awaiting review.** The owner asked on
-2026-11-08 to complete Stage 4 before preparing 0.3.0, which this plan records as approval.
+Status: **implemented and merged in #36; released in 0.3.0.** The owner asked on 2026-11-08
+to complete Stage 4 before preparing 0.3.0, which this plan records as approval.
 
 ## Sources (checked 2026-11-08)
 

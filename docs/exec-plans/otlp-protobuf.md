@@ -4,8 +4,8 @@ This short living plan completes the protocol item of Stage 4: read binary OTLP 
 trace data, the native encoding of OTLP/HTTP and of the OpenTelemetry Collector file exporter
 with `format: proto`, through the existing OTLP mapping.
 
-Status: **implemented on `feat/stage4-complete`; awaiting review.** The owner asked on
-2026-11-08 to complete Stage 4 before preparing 0.3.0, which this plan records as approval.
+Status: **implemented and merged in #36; released in 0.3.0.** The owner asked on 2026-11-08
+to complete Stage 4 before preparing 0.3.0, which this plan records as approval.
 
 ## Sources (checked 2026-11-08)
 

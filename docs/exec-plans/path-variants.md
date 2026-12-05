@@ -6,7 +6,7 @@ sequences with their outcome associations, and trace filters. It builds on the r
 plan (analysis schema 1.1) and does not change ingestion, normalization, stable node or path
 identities, outcome reconciliation, or the privacy boundary.
 
-Status: **implemented and merged in #27.** Approved by the owner on 2026-11-08 as part of the
+Status: **implemented and merged in #27; released in 0.2.0.** Approved by the owner on 2026-11-08 as part of the
 product roadmap.
 
 ## Purpose and observable outcome

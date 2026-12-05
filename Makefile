@@ -128,4 +128,4 @@ benchmark:
 verify: format-check lint typecheck coverage wheel-smoke docs-check corpus-check security
 
 clean:
-	$(PY) -c "from pathlib import Path; import shutil; [shutil.rmtree(p, ignore_errors=True) for p in map(Path, ('build', 'dist', 'htmlcov'))]"
+	$(PY) -c "from pathlib import Path; import shutil; [shutil.rmtree(p, ignore_errors=True) for p in map(Path, ('build', 'dist', 'htmlcov', 'artifacts', 'mutants', '.pytest_cache', '.mypy_cache', '.ruff_cache', '.hypothesis'))]; [p.unlink() for p in Path('.').glob('.coverage*') if p.is_file()]"

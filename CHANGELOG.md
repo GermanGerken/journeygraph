@@ -35,6 +35,11 @@ changes may occur in minor versions, but they must be called out with migration 
   thresholds and minimum support and are reported only when there are at least two named cohort
   values.
 
+### Changed
+
+- The optional `parquet` extra now accepts pyarrow 26 (`>=25.0.0,<27`); CI tests pyarrow
+  26.0.1.
+
 ## [0.5.0] - 2026-12-02
 
 ### Changed

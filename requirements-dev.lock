@@ -1,4 +1,5 @@
-# Direct development and optional-format dependencies verified on 2026-07-21.
+# Direct development and optional-format dependencies verified on 2026-07-21;
+# pyarrow and twine moved to their current releases on 2026-12-05, verified by CI.
 # Runtime JourneyGraph has no required third-party dependencies. Transitive dependencies are
 # resolved by pip for the active supported Python/platform combination.
 bandit==1.9.4
@@ -10,8 +11,8 @@ jsonschema==4.26.0
 mutmut==3.6.0
 mypy==2.3.0
 pip-audit==2.10.1
-pyarrow==25.0.0
+pyarrow==26.0.1
 pytest==9.1.1
 pytest-cov==7.1.0
 ruff==0.15.22
-twine==6.2.0
+twine==7.0.0

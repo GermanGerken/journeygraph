@@ -1,7 +1,7 @@
 # ATIF Trajectory Import ExecPlan
 
-Status: implemented on branch `feat/atif-import` (2026-12-03); owner chose option A for all
-three decisions. Not yet released.
+Status: **implemented and merged in #50** (2026-12-03); owner chose option A for all three
+decisions. Not yet released.
 
 ## Purpose and observable outcome
 
