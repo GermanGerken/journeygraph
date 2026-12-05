@@ -20,8 +20,14 @@ def _items(value: object) -> list[Mapping[str, object]]:
 
 
 def _percent(value: object) -> str:
+    """Format a rate as a whole percent that never rounds a partial rate to 0% or 100%."""
+
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return "—"
+    if 0 < value < 0.01:
+        return "<1%"
+    if 0.99 < value < 1:
+        return ">99%"
     return f"{value:.0%}"
 
 
