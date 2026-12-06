@@ -134,9 +134,10 @@ journeygraph validate export.jsonl --mapping mapping.toml --normalized-out event
 `inspect` profiles the first `N` records (default `1000`) of a JSON Lines, CSV, or Parquet
 file in any shape. It prints one line per source leaf path with the number of records that
 contain it, how many are null, the observed types, shape hints (`identifier`, `rfc3339`,
-`numeric`, `epoch_s`, `epoch_ms`, `epoch_us`, `epoch_ns`, `empty_object`), a bucketed
-distinct-value count (`1`, `2-10`, `11-100`, `>100`), and the canonical field it suggests. It
-then lists required fields it could not fill. It prints no source value.
+`numeric`, `unit_interval` for numbers that all lie from 0 to 1, `epoch_s`, `epoch_ms`,
+`epoch_us`, `epoch_ns`, `empty_object`), a bucketed distinct-value count (`1`, `2-10`,
+`11-100`, `>100`), and the canonical field it suggests. It then lists required fields it could
+not fill. It prints no source value.
 
 `--mapping-out` writes a commented draft [field mapping](schema.md#field-mappings). Every
 entry is a deterministic heuristic based on path names and value shapes, and required fields

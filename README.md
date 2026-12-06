@@ -210,6 +210,14 @@ on synthetic data, with a known injected regression, is in
 - A deterministic layered left-to-right graph colored by error-event rate and by success among
   traces with a known outcome.
 - Optional cohort summaries based on retained metadata.
+- Optional per-trace evaluation scores (`score`, 0 to 1, such as a grader's reward): summarized
+  overall and per cohort, without turning partial credit into success or failure.
+- Release comparisons (`journeygraph diff`): outcome, category, transition, path-variant,
+  cohort, and metric differences with notable changes. Mean-score changes come with 95%
+  intervals: a Welch interval, and a paired interval over cohorts present in both runs, such as
+  the same tasks run by two agent versions (`--cohort-key workflow`).
+- Journey-level CI rules (`journeygraph check`), including the minimum mean score and the largest
+  allowed drop against a baseline.
 - Structured data-quality and privacy warnings without echoing rejected values.
 
 All ordering, IDs, aggregates, JSON, normalized JSONL, HTML, and SVG are deterministic for the
@@ -321,6 +329,9 @@ and the packaged demo. No remote CI result is claimed until that workflow actual
 - OTLP/JSON support is intentionally narrower than the complete protocol and semantic
   convention surface.
 - Supplied token and cost values are summarized as-is; provider pricing is not recalculated.
+- Evaluation scores are read from the canonical `score` field, mapped columns, and Harbor ATIF
+  rewards. OpenTelemetry GenAI evaluation results are log events, not trace data, and the
+  Langfuse export keeps scores in a separate table, so neither is imported.
 - Whole multi-file publication is not transactional, although each artifact uses guarded
   sibling replacement.
 - The installed package and CLI are tested natively on Windows with Python 3.12. Repository

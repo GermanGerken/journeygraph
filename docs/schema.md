@@ -28,7 +28,7 @@ recognized fields still have to satisfy the canonical validation rules below.
 | `input_tokens` | no | Non-negative whole number no greater than `1000000000000000`. |
 | `output_tokens` | no | Non-negative whole number no greater than `1000000000000000`. |
 | `cost_usd` | no | Finite non-negative decimal number no greater than `1000000000000000`. |
-| `score` | no | Evaluation score of the trace, a finite number from `0` to `1` (for example a grader's reward). The last score in a trace applies, as with `outcome`. A value above `1` is rejected (`score_out_of_range`). |
+| `score` | no | Evaluation score of the trace, a finite number from `0` to `1` (for example a grader's reward). The last score in a trace applies, as with `outcome`. A value above `1` is rejected (`score_out_of_range`). Sources: this field, a mapped column (`journeygraph inspect` suggests columns named `score`, `reward`, or `grade` whose values all lie from 0 to 1), and Harbor ATIF rewards. OpenTelemetry GenAI `gen_ai.evaluation.result` events are log records rather than trace data and have no fixed scale, and Langfuse exports scores as a separate table; neither is imported. |
 | `metadata` | no | Object whose retained values are string, number, boolean, or null; filtering rules are described in [Privacy](privacy.md). |
 
 Boolean values are not accepted as numeric fields. NaN, positive or negative infinity,
