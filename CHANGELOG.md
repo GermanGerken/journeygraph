@@ -10,6 +10,9 @@ changes may occur in minor versions, but they must be called out with migration 
 
 ### Added
 
+- `journeygraph inspect` suggests the `score` field for a numeric column named like `score`,
+  `reward`, or `grade` whose values all lie from 0 to 1, and reports such columns with the new
+  `unit_interval` hint.
 - `journeygraph check` rules for the evaluation score: `min_mean_score` (threshold; fails
   when no score is present) and `max_mean_score_drop` (regression against `--baseline`,
   absolute).

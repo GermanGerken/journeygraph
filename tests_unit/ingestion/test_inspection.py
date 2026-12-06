@@ -269,6 +269,11 @@ def _scores(name: str, *values: object) -> dict[str, int]:
         ("started_at", ("yesterday",), {}),
         ("latency", (5,), {"duration": 3}),
         ("price", ("0.5",), {"cost_usd": 3}),
+        ("score", (0, 0.25, 1), {"score": 3}),
+        ("verifier_reward", (0.5,), {"score": 3}),
+        ("grade", ("0.75",), {"score": 3}),
+        ("score", (0.5, 4), {}),
+        ("rating", (0.5,), {}),
         ("input_tokens", (3,), {"input_tokens": 3}),
         ("completion_token", (3,), {"output_tokens": 3}),
         ("tokens", (3,), {}),
@@ -385,3 +390,16 @@ def test_metadata_suggestions_skip_used_objects_and_duplicates() -> None:
         "service": "service",
         "version": "version",
     }
+
+
+def test_unit_interval_hint_needs_every_number_between_zero_and_one() -> None:
+    inside = inspect_records(_records({"r": 0}, {"r": 0.5}, {"r": "1"}))
+    outside = inspect_records(_records({"r": 0.5}, {"r": 1.01}))
+    assert _profile(inside, "r").hints == ("numeric", "unit_interval")  # type: ignore[attr-defined]
+    assert _profile(outside, "r").hints == ("numeric",)  # type: ignore[attr-defined]
+
+
+def test_draft_suggests_a_score_column() -> None:
+    rows = [{"trace_id": "t", "reward": value} for value in (0.0, 0.5)]
+    draft = render_draft(inspect_records(_records(*rows)))
+    assert 'score = "reward"  # name+shape' in draft

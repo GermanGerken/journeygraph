@@ -92,6 +92,7 @@ class _Collector:
     strings_all_identifier: bool = True
     strings_all_rfc3339: bool = True
     numeric_all: bool = True
+    unit_interval_all: bool = True
     epoch_units: set[str] = field(default_factory=set)
     hashes: set[str] = field(default_factory=set)
     tokens: dict[str, None] = field(default_factory=dict)
@@ -223,6 +224,7 @@ def _observe(collector: _Collector, value: object, keep_tokens: bool) -> None:
     if number is None:
         collector.numeric_all = False
         return
+    collector.unit_interval_all &= Decimal(0) <= number <= Decimal(1)
     unit = _epoch_unit(number)
     collector.epoch_units.add(unit or "none")
 
@@ -248,6 +250,8 @@ def _profile(segments: tuple[str, ...], collector: _Collector, keep_tokens: bool
             hints.append("identifier")
         if collector.numeric_all:
             hints.append("numeric")
+            if collector.unit_interval_all:
+                hints.append("unit_interval")
             if len(collector.epoch_units) == 1 and "none" not in collector.epoch_units:
                 epoch_unit = next(iter(collector.epoch_units))
                 hints.append(f"epoch_{epoch_unit.removeprefix('unix_')}")
@@ -324,6 +328,8 @@ def _candidates(profile: FieldProfile) -> dict[str, int]:
             scores["duration"] = 3
         if word_set & {"cost", "price", "usd"}:
             scores["cost_usd"] = 3
+        if "unit_interval" in profile.hints and word_set & {"score", "reward", "grade"}:
+            scores["score"] = 3
         if "tokens" in word_set or "token" in word_set:
             if word_set & {"prompt", "input"}:
                 scores["input_tokens"] = 3
@@ -363,6 +369,7 @@ _TARGET_ORDER = (
     "input_tokens",
     "output_tokens",
     "cost_usd",
+    "score",
 )
 
 
@@ -497,6 +504,7 @@ def render_draft(inspection: Inspection) -> str:
         "input_tokens",
         "output_tokens",
         "cost_usd",
+        "score",
     ):
         suggestion = inspection.fields.get(target)
         if suggestion is not None:
