@@ -8,15 +8,10 @@ changes may occur in minor versions, but they must be called out with migration 
 
 ## Unreleased
 
+## [0.7.0] - 2026-12-06
+
 ### Added
 
-- `--atif-steps tool-call` for `--format atif`: reads trajectories that record one tool call
-  per agent step, as the PLE competition kit writes them, without counting every tool call as
-  a model inference. In the default mode such trajectories get an `atif_tool_call_steps`
-  warning that suggests the option.
-- `journeygraph inspect` suggests the `score` field for a numeric column named like `score`,
-  `reward`, or `grade` whose values all lie from 0 to 1, and reports such columns with the new
-  `unit_interval` hint.
 - `journeygraph check` rules for the evaluation score: `min_mean_score` (threshold; fails
   when no score is present) and `max_mean_score_drop` (regression against `--baseline`,
   absolute).
@@ -25,6 +20,13 @@ changes may occur in minor versions, but they must be called out with migration 
   over the named cohorts on both sides (`metrics.mean_score.paired_interval`), which suits two
   runs of the same tasks. `diff.html` shows both. The Student t quantiles are computed with the
   standard library; there is still no runtime dependency.
+- `journeygraph inspect` suggests the `score` field for a numeric column named like `score`,
+  `reward`, or `grade` whose values all lie from 0 to 1, and reports such columns with the new
+  `unit_interval` hint.
+- `--atif-steps tool-call` for `--format atif`: reads trajectories that record one tool call
+  per agent step, as the PLE competition kit writes them, without counting every tool call as
+  a model inference. In the default mode such trajectories get an `atif_tool_call_steps`
+  warning that suggests the option.
 
 ### Changed
 

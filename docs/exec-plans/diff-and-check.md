@@ -7,8 +7,8 @@ evaluates declarative thresholds. It reuses the existing analysis payload (schem
 not change ingestion, normalization, identities, or the privacy boundary.
 
 Status: **implemented and merged in #28; released in 0.2.0.** Amended by #51 (cohorts) and
-#52 (evaluation score), released in 0.6.0. Approved by the owner on 2026-11-08 as part of the
-product roadmap.
+#52 (evaluation score), released in 0.6.0, and by #57 (score intervals and score rules),
+released in 0.7.0. Approved by the owner on 2026-11-08 as part of the product roadmap.
 
 ## Purpose and observable outcome
 
@@ -196,8 +196,8 @@ moved from 0% to 100%", while the mean reward did not move (0.414 on both sides)
 
 ## Amendment: score intervals and score rules (analysis 1.4, diff 1.3)
 
-Added on 2026-12-06. A mean-score change on a few tasks needs its uncertainty next to it: in the
-three-task harness ablation the mean score moved by +0.0004.
+Added on 2026-12-06 in #57; released in 0.7.0. A mean-score change on a few tasks needs its
+uncertainty next to it: in the three-task harness ablation the mean score moved by +0.0004.
 
 - **Spread in the payload.** `scores` gains `std` (sample standard deviation), so intervals can be
   computed from stored `analysis.json` files, keeping the rule that `diff` compares payloads.
