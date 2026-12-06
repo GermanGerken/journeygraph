@@ -30,7 +30,7 @@ jobs:
           cache: pip
           cache-dependency-path: |
             pyproject.toml
-            requirements-dev.lock
+            requirements-dev.txt
       - name: Require the tagged commit to belong to main
         run: git merge-base --is-ancestor HEAD origin/main
       - name: Install the verified development toolchain

@@ -16,6 +16,11 @@ and optional Parquet dependencies. It upgrades pip inside that environment, so s
 access to the configured Python package index. Product tests themselves must not call external
 services.
 
+Setup installs with `requirements-dev.txt` as pip constraints: the exact versions of the
+direct development and optional-format dependencies, which CI installs too. Transitive
+dependencies are not pinned. Dependabot proposes updates to these pins and to the ranges in
+`pyproject.toml`, and CI verifies each update.
+
 The repository's canonical development harness assumes a POSIX shell and virtual-environment
 layout (`.venv/bin`). On native Windows, use WSL for the complete maintainer harness. The
 installed package and CLI are tested separately on `windows-latest` with Python 3.12: CI builds

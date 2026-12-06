@@ -376,9 +376,9 @@ permissions, aggregate sufficiently, and avoid sharing reports as if they were a
 
 Supported Python versions and bounded dependency ranges are recorded in `pyproject.toml`.
 The direct development and optional-format versions actually verified on 2026-07-21 are
-recorded in `requirements-dev.lock`; the installed runtime retains no mandatory third-party
-dependency. CI declares Python 3.11, 3.12, 3.13, and 3.14 rather than implying versions not
-present in package metadata.
+recorded in `requirements-dev.lock` (now `requirements-dev.txt`); the installed runtime
+retains no mandatory third-party dependency. CI declares Python 3.11, 3.12, 3.13, and 3.14
+rather than implying versions not present in package metadata.
 
 ## Testing architecture
 
