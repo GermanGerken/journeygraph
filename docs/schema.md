@@ -351,9 +351,18 @@ The input is one trajectory file or a directory; a directory contributes every
 - `status` is `unset`. ATIF has no error field; as a JourneyGraph convention, a tool step is `ok`
   or `error` when the tool call or its observation result has `extra.status` set to that value.
 - Never read: `message`, `reasoning_content`, `arguments`, observation `content`, token ids,
-  logprobs, images, audio, and `notes`. Only structure, names, counts, and times are imported.
+  logprobs, images, and audio. `notes` is only tested for the PLE competition kit's prefix
+  (below) and never exported. Only structure, names, counts, and times are imported.
 - A subagent stored in another file (`trajectory_path`) is not followed; each such reference adds
   an `atif_external_subagent` warning.
+- **One tool call per step** (`--atif-steps tool-call`). In ATIF an agent step is one model
+  response, which may call several tools. Some writers record one tool call per agent step
+  instead, such as the PLE competition kit (Google's Kaggle agent-harness competition); read
+  as inferences, every tool call would count as a model call. With `--atif-steps tool-call`,
+  an agent step with tool calls becomes its `tool` steps under the root, and an agent step
+  without one (the final reply) becomes the `llm` step. In the default mode, a trajectory whose
+  `notes` start with the kit's `serve stop condition:` gets an `atif_tool_call_steps` warning
+  that suggests the option.
 
 **Time.** ATIF step timestamps are optional and mark when a step happened. When every agent step
 has one, a step lasts until the next timed step, and the last one until the Harbor trial

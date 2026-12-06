@@ -34,6 +34,13 @@ _EXTRA_STATUSES = frozenset({"ok", "error"})
 _LLM_COMPONENT = "chat"
 
 
+# How agent steps map to events: one model inference each (the ATIF meaning), or one tool call
+# each (writers such as the PLE competition kit).
+ATIF_STEP_MODES = ("inference", "tool-call")
+# The PLE competition kit writes this at the start of a trajectory's notes.
+_KIT_NOTES_PREFIX = "serve stop condition:"
+
+
 @dataclass(frozen=True, slots=True)
 class TrialResult:
     """The parts of a Harbor trial ``result.json`` used for outcomes and anchoring."""
@@ -234,6 +241,7 @@ def _emit_trajectory(
     success_threshold: float,
     location: str,
     visited: set[str],
+    step_mode: str,
 ) -> None:
     agent = _object(document.get("agent"))
     agent_model = _string(agent.get("model_name"))
@@ -303,8 +311,12 @@ def _emit_trajectory(
             step_time, _step_end(builder.synthetic, step_times[index + 1 :], trial, step_time)
         )
 
-        # llm_call_count == 0 marks a deterministic dispatch without a model inference.
-        inference = _whole(step.get("llm_call_count")) != 0
+        if step_mode == "tool-call":
+            # One agent step per tool call: only a step without one is a model reply.
+            inference = not any(isinstance(call, Mapping) for call in _list(step.get("tool_calls")))
+        else:
+            # llm_call_count == 0 marks a deterministic dispatch without a model inference.
+            inference = _whole(step.get("llm_call_count")) != 0
         tool_parent = root_id
         if inference:
             llm: dict[str, object] = {
@@ -379,6 +391,7 @@ def _emit_trajectory(
                         success_threshold=success_threshold,
                         location=f"{location}.subagent_trajectories[{trajectory_id}]",
                         visited=visited | {trajectory_id},
+                        step_mode=step_mode,
                     )
                 else:
                     builder.warnings.append(
@@ -402,6 +415,7 @@ def _emit_trajectory(
                 success_threshold=success_threshold,
                 location=f"{location}.subagent_trajectories[{trajectory_id}]",
                 visited=visited | {trajectory_id},
+                step_mode=step_mode,
             )
             last_time = builder.clock_ns
 
@@ -426,8 +440,18 @@ def map_trajectory(
     fallback_trace_id: str,
     trial: TrialResult | None = None,
     success_threshold: float = 1.0,
+    step_mode: str = "inference",
 ) -> AtifImport:
-    """Map one decoded root trajectory to source records; pure, with no filesystem access."""
+    """Map one decoded root trajectory to source records; pure, with no filesystem access.
+
+    ``step_mode`` ``"inference"`` (the ATIF meaning) maps each agent step to one model
+    inference; ``"tool-call"`` is for writers that record one tool call per agent step, such as
+    the PLE competition kit: steps with tool calls become tool steps only, and a step without a
+    tool call is a model reply.
+    """
+
+    if step_mode not in ATIF_STEP_MODES:
+        raise ValueError(f"step_mode must be one of {', '.join(ATIF_STEP_MODES)}")
 
     if not isinstance(document, Mapping):
         raise format_error(
@@ -475,6 +499,17 @@ def map_trajectory(
                 "emit an ISO 8601 timestamp on every ATIF step to analyze latency",
             )
         )
+    notes = _string(document.get("notes")) or ""
+    if step_mode == "inference" and notes.startswith(_KIT_NOTES_PREFIX):
+        builder.warnings.append(
+            _warning(
+                "atif_tool_call_steps",
+                f"trace[{trace_id}]",
+                "this trajectory looks like one written by the PLE competition kit, which records "
+                "one tool call per agent step, so each step was counted as a model inference",
+                "import it with --atif-steps tool-call",
+            )
+        )
     _emit_trajectory(
         builder,
         document,
@@ -484,6 +519,7 @@ def map_trajectory(
         success_threshold=success_threshold,
         location=location,
         visited=set(),
+        step_mode=step_mode,
     )
     return AtifImport(tuple(builder.records), tuple(builder.warnings))
 
@@ -530,7 +566,9 @@ def _trial_for(trajectory: Path) -> TrialResult | None:
     return result
 
 
-def read_atif(path: str | Path, *, success_threshold: float = 1.0) -> AtifImport:
+def read_atif(
+    path: str | Path, *, success_threshold: float = 1.0, step_mode: str = "inference"
+) -> AtifImport:
     """Read one ATIF trajectory file, or every ``trajectory.json`` below a directory."""
 
     input_path = Path(path)
@@ -555,6 +593,7 @@ def read_atif(path: str | Path, *, success_threshold: float = 1.0) -> AtifImport
             fallback_trace_id=relative.removesuffix(f"/{TRAJECTORY_FILE_NAME}"),
             trial=_trial_for(file),
             success_threshold=success_threshold,
+            step_mode=step_mode,
         )
         trace_id = str(imported.records[0].data["trace_id"])
         if trace_id in seen:
