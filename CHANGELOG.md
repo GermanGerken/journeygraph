@@ -8,6 +8,27 @@ changes may occur in minor versions, but they must be called out with migration 
 
 ## Unreleased
 
+### Added
+
+- `journeygraph check` rules for the evaluation score: `min_mean_score` (threshold; fails
+  when no score is present) and `max_mean_score_drop` (regression against `--baseline`,
+  absolute).
+- `journeygraph diff` reports 95% intervals for the mean-score change: a Welch interval
+  (`metrics.mean_score.interval`, and `mean_score_interval` per cohort) and a paired t-interval
+  over the named cohorts on both sides (`metrics.mean_score.paired_interval`), which suits two
+  runs of the same tasks. `diff.html` shows both. The Student t quantiles are computed with the
+  standard library; there is still no runtime dependency.
+
+### Changed
+
+- `analysis.json` is `schema_version` `1.4`: `scores` (overall and per cohort) adds `std`, the
+  sample standard deviation of the scores, so a stored analysis can be compared with an
+  interval. `diff.json` is `diff_schema_version` `1.3`.
+
+  **Migration:** consumers that check `schema_version == "1.3"` must accept `1.4`, and
+  `diff.json` consumers must accept `1.3`. A stored 0.6.0 `analysis.json` still compares; its
+  Welch intervals are `null` because it has no `std`.
+
 ## [0.6.0] - 2026-12-05
 
 ### Added

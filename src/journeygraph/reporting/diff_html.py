@@ -55,6 +55,18 @@ def _size(value: object) -> float:
     return abs(float(value))
 
 
+def _score_change(delta: object, interval: object) -> str:
+    """Format a mean-score change with its 95% Welch interval when one is available."""
+
+    if isinstance(delta, bool) or not isinstance(delta, (int, float)):
+        return "—"
+    bounds = _mapping(interval)
+    low, high = bounds.get("low"), bounds.get("high")
+    if isinstance(low, (int, float)) and isinstance(high, (int, float)):
+        return f"{delta:+.3f} ({low:+.3f} to {high:+.3f})"
+    return f"{delta:+.3f}"
+
+
 def render_diff_html(diff: Mapping[str, object]) -> str:
     """Render a local comparison report with no executable script or remote dependency."""
 
@@ -137,6 +149,7 @@ def render_diff_html(diff: Mapping[str, object]) -> str:
             _percent(_mapping(item.get("candidate")).get("known_success_rate")),
             _number(_mapping(item.get("baseline")).get("mean_score")),
             _number(_mapping(item.get("candidate")).get("mean_score")),
+            _score_change(item.get("mean_score_delta"), item.get("mean_score_interval")),
             _number(_mapping(item.get("baseline")).get("mean_events_per_trace")),
             _number(_mapping(item.get("candidate")).get("mean_events_per_trace")),
             _number(_mapping(item.get("baseline")).get("mean_cost_per_trace")),
@@ -152,6 +165,25 @@ def render_diff_html(diff: Mapping[str, object]) -> str:
         else "No cohort key was set."
     )
     mean_score = _mapping(_mapping(diff.get("metrics")).get("mean_score"))
+    score_interval = _mapping(mean_score.get("interval"))
+    paired = _mapping(mean_score.get("paired_interval"))
+    score_note = (
+        '<p class="note">Change in mean score: '
+        + escape(_score_change(mean_score.get("delta"), score_interval))
+        + (" (95% Welch interval in parentheses)" if score_interval else "")
+        + (
+            escape(
+                f"; paired over {paired.get('pairs')} cohorts: "
+                + _score_change(paired.get("mean_difference"), paired)
+                + " (95% paired t-interval)"
+            )
+            if paired
+            else ""
+        )
+        + ".</p>"
+        if isinstance(mean_score.get("delta"), (int, float))
+        else ""
+    )
     cards = "".join(
         f'<article class="card"><span>{escape(label)}</span><strong>{escape(value)}</strong></article>'
         for label, value in (
@@ -194,11 +226,11 @@ def render_diff_html(diff: Mapping[str, object]) -> str:
 <body>
 <main>
   <header><h1>JourneyGraph comparison</h1><p>Observed differences between a baseline and a candidate export. Differences between two samples are descriptive; they do not establish what caused them.</p><div class="cards">{cards}</div></header>
-  <section id="changes"><h2>Notable changes</h2><p class="note">Change in success among known outcomes: {escape(_points(success.get("delta")))} (95% Newcombe interval {escape(interval_text)}).</p>{_table(("Change", "Kind"), change_rows, "No change met the thresholds and minimum support.")}</section>
+  <section id="changes"><h2>Notable changes</h2><p class="note">Change in success among known outcomes: {escape(_points(success.get("delta")))} (95% Newcombe interval {escape(interval_text)}).</p>{score_note}{_table(("Change", "Kind"), change_rows, "No change met the thresholds and minimum support.")}</section>
   <section id="outcomes"><h2>Outcomes</h2>{_table(("Outcome", "Baseline", "Candidate", "Change"), outcome_rows, "No outcomes available.")}</section>
   <section id="categories"><h2>Operation categories</h2>{_table(("Category", "Status", "Baseline traces", "Candidate traces", "Baseline errors", "Candidate errors", "Baseline success", "Candidate success"), category_rows, "No categories available.")}</section>
   <section id="variants"><h2>Path variants</h2>{_table(("Variant", "Status", "Baseline share", "Candidate share", "Change"), variant_rows, "No path variants available.")}</section>
-  <section id="cohorts"><h2>Cohorts</h2><p class="note">{cohort_note}</p>{_table(("Value", "Status", "Baseline traces", "Candidate traces", "Baseline success", "Candidate success", "Baseline mean score", "Candidate mean score", "Baseline events per trace", "Candidate events per trace", "Baseline cost per trace", "Candidate cost per trace", "Cost change"), cohort_rows, "No cohorts available.")}</section>
+  <section id="cohorts"><h2>Cohorts</h2><p class="note">{cohort_note}</p>{_table(("Value", "Status", "Baseline traces", "Candidate traces", "Baseline success", "Candidate success", "Baseline mean score", "Candidate mean score", "Score change (95% interval)", "Baseline events per trace", "Candidate events per trace", "Baseline cost per trace", "Candidate cost per trace", "Cost change"), cohort_rows, "No cohorts available.")}</section>
   <section id="metrics"><h2>Metrics</h2>{_table(("Metric", "Baseline", "Candidate", "Relative change"), metric_rows, "No metrics available.")}</section>
   <script type="application/json" id="journeygraph-diff">{embedded}</script>
   <footer>Generated locally by JourneyGraph. No trace data was transmitted.</footer>

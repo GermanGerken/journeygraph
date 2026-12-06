@@ -22,6 +22,7 @@ def _report(
     cost: tuple[int, float] = (10, 0.5),
     p95: float | None = 900,
     labels: tuple[str, ...] = ("a",),
+    scores: tuple[int, float | None] = (0, None),
 ) -> dict[str, object]:
     traces = success + failure + unknown
     return {
@@ -33,6 +34,7 @@ def _report(
         ]
         + [{"id": label, "label": label, "event_count": 0} for label in labels[1:]],
         "metrics": {"cost_usd": {"count": cost[0], "sum": cost[1]}, "duration_ms": {"p95": p95}},
+        "scores": {"count": scores[0], "mean": scores[1]},
     }
 
 
@@ -144,6 +146,8 @@ def test_relative_cost_regression_with_a_zero_baseline() -> None:
         ("[thresholds]\nmin_success_rate = true", "must be a number"),
         ("[thresholds]\nmax_p95_duration_ms = -1", "must not be negative"),
         ("[thresholds]\nmax_failure_rate = 1.5", "between 0 and 1"),
+        ("[thresholds]\nmin_mean_score = 1.2", "between 0 and 1"),
+        ("[regressions]\nmax_mean_score_drop = -0.1", "must not be negative"),
         ("[regressions]\nforbid_new_categories = 1", "true or false"),
         ("thresholds = 3", "must be tables"),
         ("", "defines no rule"),
@@ -165,3 +169,36 @@ def test_summary_markdown_lists_every_rule() -> None:
     assert "| `min_success_rate` | pass | 0.8 | 0.5 |" in text
     assert "| `forbid_new_categories` | **fail** | 2 | true |" in text
     assert "| `max_p95_duration_ms` | **fail** | unavailable | 100 |" in text
+
+
+def test_min_mean_score_passes_at_the_limit_and_fails_without_scores() -> None:
+    # Arrange
+    rules = parse_rules("[thresholds]\nmin_mean_score = 0.6\n")
+
+    # Act
+    at_limit = _by_name(evaluate_rules(rules, _report(scores=(6, 0.6))))["min_mean_score"]
+    below = _by_name(evaluate_rules(rules, _report(scores=(6, 0.59))))["min_mean_score"]
+    missing = _by_name(evaluate_rules(rules, _report()))["min_mean_score"]
+
+    # Assert
+    assert at_limit.passed and at_limit.observed == 0.6
+    assert not below.passed
+    assert not missing.passed and missing.observed is None
+    assert "mean score is unavailable" in missing.message
+
+
+def test_max_mean_score_drop_compares_with_the_baseline() -> None:
+    # Arrange: the mean score falls from 0.75 to 0.60, a drop of 0.15.
+    strict = parse_rules("[regressions]\nmax_mean_score_drop = 0.1\n")
+    loose = parse_rules("[regressions]\nmax_mean_score_drop = 0.2\n")
+    baseline, candidate = _report(scores=(6, 0.75)), _report(scores=(6, 0.60))
+
+    # Act
+    failed = _by_name(evaluate_rules(strict, candidate, baseline))["max_mean_score_drop"]
+    passed = _by_name(evaluate_rules(loose, candidate, baseline))["max_mean_score_drop"]
+    missing = _by_name(evaluate_rules(loose, candidate, _report()))["max_mean_score_drop"]
+
+    # Assert
+    assert not failed.passed and failed.observed == pytest.approx(0.15)
+    assert passed.passed
+    assert not missing.passed and "unavailable on one side" in missing.message

@@ -20,11 +20,13 @@ _THRESHOLDS = (
     "max_error_event_rate",
     "max_mean_cost_per_trace",
     "max_p95_duration_ms",
+    "min_mean_score",
 )
 _REGRESSIONS = (
     "max_success_rate_drop",
     "max_error_event_rate_increase",
     "max_mean_cost_per_trace_increase",
+    "max_mean_score_drop",
     "forbid_new_categories",
 )
 
@@ -99,7 +101,7 @@ def parse_rules(text: str) -> Rules:
         raise RulesError(f"unknown rule(s): {', '.join(unknown)}")
 
     thresholds = {name: _number(name, thresholds_raw[name]) for name in thresholds_raw}
-    for name in ("min_success_rate", "max_failure_rate", "max_unknown_rate"):
+    for name in ("min_success_rate", "max_failure_rate", "max_unknown_rate", "min_mean_score"):
         if name in thresholds and thresholds[name] > 1:
             raise RulesError(f"{name} must be between 0 and 1")
     regressions: dict[str, float | bool] = {}
@@ -146,6 +148,7 @@ def _observations(report: Payload) -> dict[str, float | None]:
     metrics = _mapping(report.get("metrics"))
     cost = _mapping(metrics.get("cost_usd"))
     duration = _mapping(metrics.get("duration_ms"))
+    scores = _mapping(report.get("scores"))
     return {
         "success_rate": _int(counts.get("success")) / known if known else None,
         "failure_rate": _int(counts.get("failure")) / known if known else None,
@@ -155,6 +158,7 @@ def _observations(report: Payload) -> dict[str, float | None]:
         if traces and _int(cost.get("count"))
         else None,
         "p95_duration_ms": _float(duration.get("p95")),
+        "mean_score": _float(scores.get("mean")) if _int(scores.get("count")) else None,
     }
 
 
@@ -188,6 +192,11 @@ _THRESHOLD_CHECKS: Mapping[str, tuple[str, Callable[[float, float], bool], str]]
         "p95_duration_ms",
         lambda observed, limit: observed <= limit,
         "event p95 duration (ms)",
+    ),
+    "min_mean_score": (
+        "mean_score",
+        lambda observed, limit: observed >= limit,
+        "mean score",
     ),
 }
 
@@ -258,6 +267,7 @@ def _regression(
             "mean cost per trace increased by (relative)",
             True,
         ),
+        "max_mean_score_drop": ("mean_score", "mean score dropped by", False),
     }[name]
     old, new = before[metric], after[metric]
     if old is None or new is None:
@@ -268,7 +278,9 @@ def _regression(
         return RuleResult(
             name, False, None, limit, f"{description} undefined: the baseline is zero"
         )
-    change = (old - new) if name == "max_success_rate_drop" else (new - old)
+    change = (
+        (old - new) if name in {"max_success_rate_drop", "max_mean_score_drop"} else (new - old)
+    )
     if relative:
         change = change / old
     change = round(change, 12)

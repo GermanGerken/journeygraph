@@ -34,7 +34,7 @@ def test_diff_reports_hand_computed_release_changes(
     result.assert_exit(0)
     assert sorted(path.name for path in output_dir.iterdir()) == ["diff.html", "diff.json"]
     diff = read_json(output_dir / "diff.json")
-    assert diff["diff_schema_version"] == "1.2"
+    assert diff["diff_schema_version"] == "1.3"
     assert [(change["kind"], change["label"]) for change in diff["changes"]] == [
         ("success_rate_change", "success among known outcomes"),
         ("category_added", "tool:rerank"),
@@ -154,6 +154,12 @@ def test_diff_reports_mean_score_changes_that_outcomes_hide(
     assert diff["metrics"]["mean_score"]["baseline"] == 0.75
     assert diff["metrics"]["mean_score"]["candidate"] == 0.6
     assert diff["metrics"]["present_counts"]["candidate"]["score"] == 6
+    interval = diff["metrics"]["mean_score"]["interval"]
+    assert interval["method"] == "welch"
+    assert interval["low"] < -0.15 < interval["high"]
+    paired = diff["metrics"]["mean_score"]["paired_interval"]
+    assert (paired["method"], paired["pairs"]) == ("paired_t", 2)
+    assert paired["mean_difference"] == -0.15
     cohorts = {item["value"]: item for item in diff["cohorts"]["items"]}
     assert cohorts["task-a"]["mean_score_delta"] == 0.0
     assert cohorts["task-b"]["mean_score_delta"] == -0.3
@@ -266,3 +272,32 @@ def test_check_missing_rules_file_is_an_io_error(
     result = cli("check", fixture_dir / CANDIDATE, "--rules", tmp_path / "missing.toml")
     result.assert_exit(3)
     assert_no_traceback(result)
+
+
+def test_check_enforces_mean_score_rules(
+    cli: Callable[..., CommandResult], fixture_dir: Path, tmp_path: Path
+) -> None:
+    # Arrange: the candidate's mean score is 0.6, the baseline's 0.75 (a drop of 0.15).
+    strict = _rules(
+        tmp_path, "[thresholds]\nmin_mean_score = 0.7\n[regressions]\nmax_mean_score_drop = 0.1\n"
+    )
+    loose = tmp_path / "loose.toml"
+    loose.write_text(
+        "[thresholds]\nmin_mean_score = 0.5\n[regressions]\nmax_mean_score_drop = 0.2\n",
+        encoding="utf-8",
+    )
+    candidate, baseline = (
+        fixture_dir / "score_candidate.jsonl",
+        fixture_dir / "score_baseline.jsonl",
+    )
+
+    # Act
+    failed = cli("check", candidate, "--rules", strict, "--baseline", baseline)
+    passed = cli("check", candidate, "--rules", loose, "--baseline", baseline)
+
+    # Assert
+    failed.assert_exit(5)
+    assert "FAIL min_mean_score: mean score is 0.6 (limit 0.7)" in failed.stdout
+    assert "FAIL max_mean_score_drop: mean score dropped by 0.15 (limit 0.1)" in failed.stdout
+    passed.assert_exit(0)
+    assert "check: 2 of 2 rule(s) passed" in passed.stdout

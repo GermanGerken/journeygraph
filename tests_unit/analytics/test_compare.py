@@ -6,7 +6,14 @@ from collections.abc import Mapping
 
 import pytest
 
-from journeygraph.analytics.compare import MAX_CHANGES, compare_analyses, newcombe_interval
+from journeygraph.analytics.compare import (
+    MAX_CHANGES,
+    compare_analyses,
+    newcombe_interval,
+    paired_interval,
+    student_t_quantile,
+    welch_interval,
+)
 
 
 def _node(
@@ -36,6 +43,7 @@ def _report(
     transitions: list[dict[str, object]] | None = None,
     cohorts: list[dict[str, object]] | None = None,
     scores: tuple[int, float | None] = (0, None),
+    score_std: float | None = None,
 ) -> dict[str, object]:
     return {
         "schema_version": "1.2",
@@ -45,7 +53,7 @@ def _report(
         "transitions": transitions or [],
         "path_variants": variants or [],
         "cohorts": {"key": "workflow", "items": cohorts or []},
-        "scores": {"count": scores[0], "mean": scores[1]},
+        "scores": {"count": scores[0], "mean": scores[1], "std": score_std},
         "metrics": {
             "cost_usd": {"count": cost[0], "sum": cost[1]},
             "total_tokens": {"count": 0, "sum": 0},
@@ -63,6 +71,7 @@ def _cohort(
     events: int = 0,
     cost: tuple[int, float] = (0, 0.0),
     scores: tuple[int, float | None] = (0, None),
+    score_std: float | None = None,
 ) -> dict[str, object]:
     return {
         "cohort_id": f"id-{value}",
@@ -75,7 +84,7 @@ def _cohort(
             "cost_usd": {"count": cost[0], "sum": cost[1]},
             "total_tokens": {"count": 0, "sum": 0},
         },
-        "scores": {"count": scores[0], "mean": scores[1]},
+        "scores": {"count": scores[0], "mean": scores[1], "std": score_std},
     }
 
 
@@ -276,6 +285,7 @@ def test_cohorts_report_union_sides_and_deltas() -> None:
         "mean_total_tokens_per_trace": None,
         "cost_present": 4,
         "mean_score": None,
+        "score_std": None,
         "score_present": 0,
     }
     assert common["known_success_rate_delta"] == 0.25
@@ -429,3 +439,109 @@ def test_cohort_score_change_is_reported_per_cohort() -> None:
     assert [(kind, label) for kind, label, _ in _cohort_kinds(diff)] == [
         ("cohort_score_change", "workflow=a")
     ]
+
+
+@pytest.mark.parametrize(
+    ("df", "expected"),
+    # two-sided 95% critical values from a published Student t table
+    [
+        (1, 12.7062),
+        (2, 4.3027),
+        (3, 3.1824),
+        (5, 2.5706),
+        (10, 2.2281),
+        (30, 2.0423),
+        (120, 1.9799),
+    ],
+)
+def test_student_t_quantile_matches_published_table(df: float, expected: float) -> None:
+    assert student_t_quantile(0.975, df) == pytest.approx(expected, abs=5e-4)
+
+
+@pytest.mark.parametrize(("probability", "df"), [(0.5, 3), (1.0, 3), (0.975, 0)])
+def test_student_t_quantile_rejects_invalid_arguments(probability: float, df: float) -> None:
+    with pytest.raises(ValueError):
+        student_t_quantile(probability, df)
+
+
+def test_welch_interval_matches_a_hand_computation() -> None:
+    # Arrange: means 0.75 and 0.60, standard deviations 0.05 and 0.10, six traces each.
+    # se^2 = 0.0025/6 + 0.01/6; df = se^4 / ((0.0025/6)^2/5 + (0.01/6)^2/5) = 7.3529;
+    # t(0.975, 7.3529) = 2.3423; margin = 2.3423 * sqrt(se^2) = 0.10689.
+
+    # Act
+    interval = welch_interval((0.75, 0.05, 6), (0.60, 0.10, 6))
+
+    # Assert
+    assert interval is not None
+    assert interval["method"] == "welch"
+    assert interval["df"] == pytest.approx(7.3529, abs=1e-4)
+    assert interval["low"] == pytest.approx(-0.25689, abs=1e-4)
+    assert interval["high"] == pytest.approx(-0.04311, abs=1e-4)
+
+
+@pytest.mark.parametrize(
+    ("baseline", "candidate"),
+    [
+        ((0.5, 0.0, 3), (0.5, 0.0, 3)),
+        ((0.5, None, 1), (0.4, 0.1, 3)),
+        ((None, None, 0), (0.4, 0.1, 3)),
+    ],
+)
+def test_welch_interval_needs_two_values_and_some_spread(
+    baseline: tuple[float | None, float | None, int],
+    candidate: tuple[float | None, float | None, int],
+) -> None:
+    assert welch_interval(baseline, candidate) is None
+
+
+def test_paired_interval_uses_named_cohorts_present_on_both_sides() -> None:
+    # Arrange: a +0.10, b +0.20, c +0.15 (named, common); "gone" and the null cohort do not pair.
+    baseline = _report(
+        12,
+        12,
+        0,
+        [],
+        scores=(12, 0.5),
+        score_std=0.2,
+        cohorts=[
+            _cohort("a", 3, 3, 0, scores=(3, 0.40)),
+            _cohort("b", 3, 3, 0, scores=(3, 0.50)),
+            _cohort("c", 3, 3, 0, scores=(3, 0.60)),
+            _cohort("gone", 2, 2, 0, scores=(2, 0.9)),
+            _cohort(None, 1, 1, 0, scores=(1, 0.1)),
+        ],
+    )
+    candidate = _report(
+        12,
+        12,
+        0,
+        [],
+        scores=(12, 0.65),
+        score_std=0.2,
+        cohorts=[
+            _cohort("a", 3, 3, 0, scores=(3, 0.50)),
+            _cohort("b", 3, 3, 0, scores=(3, 0.70)),
+            _cohort("c", 3, 3, 0, scores=(3, 0.75)),
+            _cohort(None, 1, 1, 0, scores=(1, 0.9)),
+        ],
+    )
+
+    # Act
+    metric = compare_analyses(baseline, candidate)["metrics"]["mean_score"]  # type: ignore[index]
+
+    # Assert: differences 0.10, 0.20, 0.15 -> mean 0.15, sd 0.05, t(0.975, 2) = 4.3027
+    paired = metric["paired_interval"]
+    assert paired["method"] == "paired_t"
+    assert (paired["pairs"], paired["df"]) == (3, 2)
+    assert paired["mean_difference"] == pytest.approx(0.15)
+    margin = 4.3027 * 0.05 / 3**0.5
+    assert paired["low"] == pytest.approx(0.15 - margin, abs=1e-4)
+    assert paired["high"] == pytest.approx(0.15 + margin, abs=1e-4)
+    assert metric["interval"]["method"] == "welch"
+
+
+def test_paired_interval_needs_two_pairs_that_differ() -> None:
+    assert paired_interval([0.1]) is None
+    assert paired_interval([0.2, 0.2, 0.2]) is None
+    assert paired_interval([0.0, 0.3])["low"] == -1.0  # type: ignore[index]  # clipped
