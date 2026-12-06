@@ -12,6 +12,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from fractions import Fraction
 
+from journeygraph.analytics._payload import as_int
+
 MAX_NODES = 60
 SWEEPS = 8
 NODE_WIDTH = 184
@@ -67,16 +69,10 @@ class Layout:
         raise KeyError(node_id)
 
 
-def _int(value: object) -> int:
-    if isinstance(value, bool) or not isinstance(value, int):
-        return 0
-    return value
-
-
 def _visible_nodes(nodes: Sequence[Mapping[str, object]]) -> tuple[list[str], int]:
     ranked = sorted(
         {str(node.get("id", "")): node for node in nodes}.items(),
-        key=lambda item: (-_int(item[1].get("trace_count")), item[0]),
+        key=lambda item: (-as_int(item[1].get("trace_count")), item[0]),
     )
     visible = sorted(node_id for node_id, _ in ranked[:MAX_NODES])
     return visible, max(0, len(ranked) - MAX_NODES)
@@ -91,7 +87,7 @@ def _return_edges(
 
     visible_set = set(visible)
     entry_counts = {
-        str(entry.get("node_id", "")): _int(entry.get("count"))
+        str(entry.get("node_id", "")): as_int(entry.get("count"))
         for entry in entries
         if str(entry.get("node_id", "")) in visible_set
     }
@@ -215,12 +211,14 @@ def compute_layout(
 
     visible, hidden_count = _visible_nodes(nodes)
     visible_set = set(visible)
-    trace_counts = {str(node.get("id", "")): _int(node.get("trace_count")) for node in nodes}
+    trace_counts = {str(node.get("id", "")): as_int(node.get("trace_count")) for node in nodes}
     weights: dict[tuple[str, str], int] = {}
     for edge in transitions:
         source, target = str(edge.get("source", "")), str(edge.get("target", ""))
         if source in visible_set and target in visible_set:
-            weights[(source, target)] = weights.get((source, target), 0) + _int(edge.get("weight"))
+            weights[(source, target)] = weights.get((source, target), 0) + as_int(
+                edge.get("weight")
+            )
 
     adjacency: dict[str, list[str]] = defaultdict(list)
     for source, target in sorted(weights, key=lambda key: (key[0], -weights[key], key[1])):

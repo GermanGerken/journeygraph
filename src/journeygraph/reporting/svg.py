@@ -6,6 +6,7 @@ import math
 from collections.abc import Mapping, Sequence
 from html import escape
 
+from journeygraph.analytics._payload import as_int, as_items
 from journeygraph.reporting.layout import NODE_HEIGHT, NODE_WIDTH, PlacedNode, compute_layout
 
 _FONT = 'font-family="system-ui,sans-serif"'
@@ -31,18 +32,6 @@ def _text(value: object) -> str:
     return escape(str(value), quote=True)
 
 
-def _items(value: object) -> list[Mapping[str, object]]:
-    if not isinstance(value, Sequence) or isinstance(value, (str, bytes)):
-        return []
-    return [item for item in value if isinstance(item, Mapping)]
-
-
-def _int(value: object) -> int:
-    if isinstance(value, bool) or not isinstance(value, int):
-        return 0
-    return value
-
-
 def _node_label(node: Mapping[str, object]) -> str:
     label = node.get("label")
     if isinstance(label, str):
@@ -59,13 +48,13 @@ def _known_success(item: Mapping[str, object]) -> tuple[int, int]:
     counts = outcomes.get("counts") if isinstance(outcomes, Mapping) else None
     if not isinstance(counts, Mapping):
         return 0, 0
-    known = sum(_int(count) for outcome, count in counts.items() if outcome != "unknown")
-    return _int(counts.get("success")), known
+    known = sum(as_int(count) for outcome, count in counts.items() if outcome != "unknown")
+    return as_int(counts.get("success")), known
 
 
 def _node_style(node: Mapping[str, object]) -> tuple[str, str, float]:
-    events = _int(node.get("event_count"))
-    errors = _int(node.get("error_event_count"))
+    events = as_int(node.get("event_count"))
+    errors = as_int(node.get("error_event_count"))
     rate = errors / events if events else 0.0
     if errors == 0:
         _, fill, stroke, _ = _NODE_BUCKETS[0]
@@ -178,9 +167,9 @@ def _edge_path(
 def render_svg(report: Mapping[str, object]) -> str:
     """Render the aggregate graph without scripts, links, or external resources."""
 
-    nodes = _items(report.get("nodes"))
-    transitions = _items(report.get("transitions"))
-    layout = compute_layout(nodes, transitions, _items(report.get("entries")))
+    nodes = as_items(report.get("nodes"))
+    transitions = as_items(report.get("transitions"))
+    layout = compute_layout(nodes, transitions, as_items(report.get("entries")))
     placed = {node.node_id: node for node in layout.nodes}
     node_by_id = {str(node.get("id", "")): node for node in nodes}
     edge_by_key: dict[tuple[str, str], Mapping[str, object]] = {}
@@ -203,8 +192,8 @@ def render_svg(report: Mapping[str, object]) -> str:
     ]
     for placed_edge in layout.edges:
         edge = edge_by_key[(placed_edge.source, placed_edge.target)]
-        weight = max(1, _int(edge.get("weight")))
-        traces = _int(edge.get("trace_count"))
+        weight = max(1, as_int(edge.get("weight")))
+        traces = as_int(edge.get("trace_count"))
         stroke, marker, description = _edge_style(edge)
         stroke_width = min(8.0, 1.4 + math.log2(weight + 1))
         dash = ' stroke-dasharray="6 5"' if placed_edge.kind == "return" else ""
@@ -229,9 +218,9 @@ def render_svg(report: Mapping[str, object]) -> str:
         node = node_by_id[placed_node.node_id]
         label = _node_label(node)
         visible = label if len(label) <= _LABEL_LIMIT else f"{label[: _LABEL_LIMIT - 1]}…"
-        traces = _int(node.get("trace_count"))
-        events = _int(node.get("event_count"))
-        errors = _int(node.get("error_event_count"))
+        traces = as_int(node.get("trace_count"))
+        events = as_int(node.get("event_count"))
+        errors = as_int(node.get("error_event_count"))
         fill, stroke, rate = _node_style(node)
         success, known = _known_success(node)
         outcome_text = (

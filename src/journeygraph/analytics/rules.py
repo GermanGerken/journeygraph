@@ -11,6 +11,7 @@ import tomllib
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 
+from ._payload import as_int, as_mapping
 from .compare import Payload, compare_analyses
 
 _THRESHOLDS = (
@@ -120,16 +121,6 @@ def parse_rules(text: str) -> Rules:
     )
 
 
-def _mapping(value: object) -> Mapping[str, object]:
-    return value if isinstance(value, Mapping) else {}
-
-
-def _int(value: object) -> int:
-    if isinstance(value, bool) or not isinstance(value, int):
-        return 0
-    return value
-
-
 def _float(value: object) -> float | None:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
@@ -137,28 +128,28 @@ def _float(value: object) -> float | None:
 
 
 def _observations(report: Payload) -> dict[str, float | None]:
-    counts = _mapping(_mapping(report.get("outcomes")).get("counts"))
-    traces = _int(_mapping(report.get("totals")).get("traces"))
-    unknown = _int(counts.get("unknown"))
-    known = sum(_int(count) for outcome, count in counts.items() if outcome != "unknown")
+    counts = as_mapping(as_mapping(report.get("outcomes")).get("counts"))
+    traces = as_int(as_mapping(report.get("totals")).get("traces"))
+    unknown = as_int(counts.get("unknown"))
+    known = sum(as_int(count) for outcome, count in counts.items() if outcome != "unknown")
     nodes = report.get("nodes")
     node_items = nodes if isinstance(nodes, Sequence) and not isinstance(nodes, str) else []
-    events = sum(_int(_mapping(node).get("event_count")) for node in node_items)
-    errors = sum(_int(_mapping(node).get("error_event_count")) for node in node_items)
-    metrics = _mapping(report.get("metrics"))
-    cost = _mapping(metrics.get("cost_usd"))
-    duration = _mapping(metrics.get("duration_ms"))
-    scores = _mapping(report.get("scores"))
+    events = sum(as_int(as_mapping(node).get("event_count")) for node in node_items)
+    errors = sum(as_int(as_mapping(node).get("error_event_count")) for node in node_items)
+    metrics = as_mapping(report.get("metrics"))
+    cost = as_mapping(metrics.get("cost_usd"))
+    duration = as_mapping(metrics.get("duration_ms"))
+    scores = as_mapping(report.get("scores"))
     return {
-        "success_rate": _int(counts.get("success")) / known if known else None,
-        "failure_rate": _int(counts.get("failure")) / known if known else None,
+        "success_rate": as_int(counts.get("success")) / known if known else None,
+        "failure_rate": as_int(counts.get("failure")) / known if known else None,
         "unknown_rate": unknown / traces if traces else None,
         "error_event_rate": errors / events if events else None,
         "mean_cost_per_trace": (_float(cost.get("sum")) or 0.0) / traces
-        if traces and _int(cost.get("count"))
+        if traces and as_int(cost.get("count"))
         else None,
         "p95_duration_ms": _float(duration.get("p95")),
-        "mean_score": _float(scores.get("mean")) if _int(scores.get("count")) else None,
+        "mean_score": _float(scores.get("mean")) if as_int(scores.get("count")) else None,
     }
 
 
@@ -245,9 +236,9 @@ def _regression(
 ) -> RuleResult:
     if name == "forbid_new_categories":
         added = sorted(
-            str(_mapping(item).get("label"))
+            str(as_mapping(item).get("label"))
             for item in diff.get("categories", [])  # type: ignore[attr-defined]
-            if _mapping(item).get("status") == "added"
+            if as_mapping(item).get("status") == "added"
         )
         passed = not limit or not added
         detail = ", ".join(added) if added else "none"

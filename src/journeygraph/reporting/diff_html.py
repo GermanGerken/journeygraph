@@ -2,33 +2,12 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from html import escape
 
-from journeygraph.reporting.html import _table
+from journeygraph.analytics._payload import as_items, as_mapping
+from journeygraph.reporting._format import format_percent, render_table
 from journeygraph.reporting.serialize import serialize_embedded_analysis
-
-
-def _mapping(value: object) -> Mapping[str, object]:
-    return value if isinstance(value, Mapping) else {}
-
-
-def _items(value: object) -> list[Mapping[str, object]]:
-    if not isinstance(value, Sequence) or isinstance(value, (str, bytes)):
-        return []
-    return [item for item in value if isinstance(item, Mapping)]
-
-
-def _percent(value: object) -> str:
-    """Format a rate as a whole percent that never rounds a partial rate to 0% or 100%."""
-
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return "—"
-    if 0 < value < 0.01:
-        return "<1%"
-    if 0.99 < value < 1:
-        return ">99%"
-    return f"{value:.0%}"
 
 
 def _points(value: object) -> str:
@@ -60,7 +39,7 @@ def _score_change(delta: object, interval: object) -> str:
 
     if isinstance(delta, bool) or not isinstance(delta, (int, float)):
         return "—"
-    bounds = _mapping(interval)
+    bounds = as_mapping(interval)
     low, high = bounds.get("low"), bounds.get("high")
     if isinstance(low, (int, float)) and isinstance(high, (int, float)):
         return f"{delta:+.3f} ({low:+.3f} to {high:+.3f})"
@@ -70,34 +49,39 @@ def _score_change(delta: object, interval: object) -> str:
 def render_diff_html(diff: Mapping[str, object]) -> str:
     """Render a local comparison report with no executable script or remote dependency."""
 
-    totals = _mapping(diff.get("totals"))
-    base_totals, cand_totals = _mapping(totals.get("baseline")), _mapping(totals.get("candidate"))
-    outcomes = _mapping(diff.get("outcomes"))
-    success = _mapping(outcomes.get("known_success"))
-    interval = _mapping(success.get("interval"))
+    totals = as_mapping(diff.get("totals"))
+    base_totals, cand_totals = (
+        as_mapping(totals.get("baseline")),
+        as_mapping(totals.get("candidate")),
+    )
+    outcomes = as_mapping(diff.get("outcomes"))
+    success = as_mapping(outcomes.get("known_success"))
+    interval = as_mapping(success.get("interval"))
     interval_text = (
         f"{_points(interval.get('low'))} to {_points(interval.get('high'))}" if interval else "—"
     )
 
     change_rows = [
         (change.get("statement", ""), str(change.get("kind", "")).replace("_", " "))
-        for change in _items(diff.get("changes"))
+        for change in as_items(diff.get("changes"))
     ]
     outcome_rows = [
         (
             outcome,
-            _percent(_mapping(values).get("baseline")),
-            _percent(_mapping(values).get("candidate")),
-            _points(_mapping(values).get("delta")),
+            format_percent(as_mapping(values).get("baseline")),
+            format_percent(as_mapping(values).get("candidate")),
+            _points(as_mapping(values).get("delta")),
         )
-        for outcome, values in _mapping(outcomes.get("rates")).items()
+        for outcome, values in as_mapping(outcomes.get("rates")).items()
     ]
     categories = sorted(
-        _items(diff.get("categories")),
+        as_items(diff.get("categories")),
         key=lambda item: (
             -_size(item.get("trace_share_delta"))
             if item.get("status") == "common"
-            else -_size(_mapping(item.get("candidate") or item.get("baseline")).get("trace_share")),
+            else -_size(
+                as_mapping(item.get("candidate") or item.get("baseline")).get("trace_share")
+            ),
             str(item.get("node_id")),
         ),
     )
@@ -105,25 +89,25 @@ def render_diff_html(diff: Mapping[str, object]) -> str:
         (
             item.get("label", ""),
             item.get("status", ""),
-            _percent(_mapping(item.get("baseline")).get("trace_share")),
-            _percent(_mapping(item.get("candidate")).get("trace_share")),
-            _percent(_mapping(item.get("baseline")).get("error_rate")),
-            _percent(_mapping(item.get("candidate")).get("error_rate")),
-            _percent(_mapping(item.get("baseline")).get("known_success_rate")),
-            _percent(_mapping(item.get("candidate")).get("known_success_rate")),
+            format_percent(as_mapping(item.get("baseline")).get("trace_share")),
+            format_percent(as_mapping(item.get("candidate")).get("trace_share")),
+            format_percent(as_mapping(item.get("baseline")).get("error_rate")),
+            format_percent(as_mapping(item.get("candidate")).get("error_rate")),
+            format_percent(as_mapping(item.get("baseline")).get("known_success_rate")),
+            format_percent(as_mapping(item.get("candidate")).get("known_success_rate")),
         )
         for item in categories
     ]
     variants = sorted(
-        _items(diff.get("variants")),
+        as_items(diff.get("variants")),
         key=lambda item: (-_size(item.get("share_delta")), str(item.get("variant_id"))),
     )[:25]
     variant_rows = [
         (
             item.get("label", ""),
             item.get("status", ""),
-            _percent(item.get("baseline_share")),
-            _percent(item.get("candidate_share")),
+            format_percent(item.get("baseline_share")),
+            format_percent(item.get("candidate_share")),
             _points(item.get("share_delta")),
         )
         for item in variants
@@ -131,32 +115,32 @@ def render_diff_html(diff: Mapping[str, object]) -> str:
     metric_rows = [
         (
             name.replace("_", " "),
-            _number(_mapping(values).get("baseline")),
-            _number(_mapping(values).get("candidate")),
-            _relative(_mapping(values).get("relative_delta")),
+            _number(as_mapping(values).get("baseline")),
+            _number(as_mapping(values).get("candidate")),
+            _relative(as_mapping(values).get("relative_delta")),
         )
-        for name, values in _mapping(diff.get("metrics")).items()
+        for name, values in as_mapping(diff.get("metrics")).items()
         if name != "present_counts"
     ]
-    cohort_section = _mapping(diff.get("cohorts"))
+    cohort_section = as_mapping(diff.get("cohorts"))
     cohort_rows = [
         (
             "(missing)" if item.get("value") is None else str(item.get("value")),
             item.get("status", ""),
-            _number(_mapping(item.get("baseline")).get("trace_count")),
-            _number(_mapping(item.get("candidate")).get("trace_count")),
-            _percent(_mapping(item.get("baseline")).get("known_success_rate")),
-            _percent(_mapping(item.get("candidate")).get("known_success_rate")),
-            _number(_mapping(item.get("baseline")).get("mean_score")),
-            _number(_mapping(item.get("candidate")).get("mean_score")),
+            _number(as_mapping(item.get("baseline")).get("trace_count")),
+            _number(as_mapping(item.get("candidate")).get("trace_count")),
+            format_percent(as_mapping(item.get("baseline")).get("known_success_rate")),
+            format_percent(as_mapping(item.get("candidate")).get("known_success_rate")),
+            _number(as_mapping(item.get("baseline")).get("mean_score")),
+            _number(as_mapping(item.get("candidate")).get("mean_score")),
             _score_change(item.get("mean_score_delta"), item.get("mean_score_interval")),
-            _number(_mapping(item.get("baseline")).get("mean_events_per_trace")),
-            _number(_mapping(item.get("candidate")).get("mean_events_per_trace")),
-            _number(_mapping(item.get("baseline")).get("mean_cost_per_trace")),
-            _number(_mapping(item.get("candidate")).get("mean_cost_per_trace")),
+            _number(as_mapping(item.get("baseline")).get("mean_events_per_trace")),
+            _number(as_mapping(item.get("candidate")).get("mean_events_per_trace")),
+            _number(as_mapping(item.get("baseline")).get("mean_cost_per_trace")),
+            _number(as_mapping(item.get("candidate")).get("mean_cost_per_trace")),
             _relative(item.get("mean_cost_per_trace_relative_delta")),
         )
-        for item in _items(cohort_section.get("items"))
+        for item in as_items(cohort_section.get("items"))
     ]
     cohort_key = cohort_section.get("key")
     cohort_note = (
@@ -164,9 +148,9 @@ def render_diff_html(diff: Mapping[str, object]) -> str:
         if cohort_key is not None
         else "No cohort key was set."
     )
-    mean_score = _mapping(_mapping(diff.get("metrics")).get("mean_score"))
-    score_interval = _mapping(mean_score.get("interval"))
-    paired = _mapping(mean_score.get("paired_interval"))
+    mean_score = as_mapping(as_mapping(diff.get("metrics")).get("mean_score"))
+    score_interval = as_mapping(mean_score.get("interval"))
+    paired = as_mapping(mean_score.get("paired_interval"))
     score_note = (
         '<p class="note">Change in mean score: '
         + escape(_score_change(mean_score.get("delta"), score_interval))
@@ -189,8 +173,8 @@ def render_diff_html(diff: Mapping[str, object]) -> str:
         for label, value in (
             ("Baseline traces", str(base_totals.get("traces", 0))),
             ("Candidate traces", str(cand_totals.get("traces", 0))),
-            ("Baseline success", _percent(success.get("baseline"))),
-            ("Candidate success", _percent(success.get("candidate"))),
+            ("Baseline success", format_percent(success.get("baseline"))),
+            ("Candidate success", format_percent(success.get("candidate"))),
             ("Change", _points(success.get("delta"))),
             *(
                 (
@@ -226,12 +210,12 @@ def render_diff_html(diff: Mapping[str, object]) -> str:
 <body>
 <main>
   <header><h1>JourneyGraph comparison</h1><p>Observed differences between a baseline and a candidate export. Differences between two samples are descriptive; they do not establish what caused them.</p><div class="cards">{cards}</div></header>
-  <section id="changes"><h2>Notable changes</h2><p class="note">Change in success among known outcomes: {escape(_points(success.get("delta")))} (95% Newcombe interval {escape(interval_text)}).</p>{score_note}{_table(("Change", "Kind"), change_rows, "No change met the thresholds and minimum support.")}</section>
-  <section id="outcomes"><h2>Outcomes</h2>{_table(("Outcome", "Baseline", "Candidate", "Change"), outcome_rows, "No outcomes available.")}</section>
-  <section id="categories"><h2>Operation categories</h2>{_table(("Category", "Status", "Baseline traces", "Candidate traces", "Baseline errors", "Candidate errors", "Baseline success", "Candidate success"), category_rows, "No categories available.")}</section>
-  <section id="variants"><h2>Path variants</h2>{_table(("Variant", "Status", "Baseline share", "Candidate share", "Change"), variant_rows, "No path variants available.")}</section>
-  <section id="cohorts"><h2>Cohorts</h2><p class="note">{cohort_note}</p>{_table(("Value", "Status", "Baseline traces", "Candidate traces", "Baseline success", "Candidate success", "Baseline mean score", "Candidate mean score", "Score change (95% interval)", "Baseline events per trace", "Candidate events per trace", "Baseline cost per trace", "Candidate cost per trace", "Cost change"), cohort_rows, "No cohorts available.")}</section>
-  <section id="metrics"><h2>Metrics</h2>{_table(("Metric", "Baseline", "Candidate", "Relative change"), metric_rows, "No metrics available.")}</section>
+  <section id="changes"><h2>Notable changes</h2><p class="note">Change in success among known outcomes: {escape(_points(success.get("delta")))} (95% Newcombe interval {escape(interval_text)}).</p>{score_note}{render_table(("Change", "Kind"), change_rows, "No change met the thresholds and minimum support.")}</section>
+  <section id="outcomes"><h2>Outcomes</h2>{render_table(("Outcome", "Baseline", "Candidate", "Change"), outcome_rows, "No outcomes available.")}</section>
+  <section id="categories"><h2>Operation categories</h2>{render_table(("Category", "Status", "Baseline traces", "Candidate traces", "Baseline errors", "Candidate errors", "Baseline success", "Candidate success"), category_rows, "No categories available.")}</section>
+  <section id="variants"><h2>Path variants</h2>{render_table(("Variant", "Status", "Baseline share", "Candidate share", "Change"), variant_rows, "No path variants available.")}</section>
+  <section id="cohorts"><h2>Cohorts</h2><p class="note">{cohort_note}</p>{render_table(("Value", "Status", "Baseline traces", "Candidate traces", "Baseline success", "Candidate success", "Baseline mean score", "Candidate mean score", "Score change (95% interval)", "Baseline events per trace", "Candidate events per trace", "Baseline cost per trace", "Candidate cost per trace", "Cost change"), cohort_rows, "No cohorts available.")}</section>
+  <section id="metrics"><h2>Metrics</h2>{render_table(("Metric", "Baseline", "Candidate", "Relative change"), metric_rows, "No metrics available.")}</section>
   <script type="application/json" id="journeygraph-diff">{embedded}</script>
   <footer>Generated locally by JourneyGraph. No trace data was transmitted.</footer>
 </main>
