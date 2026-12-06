@@ -16,7 +16,7 @@ setup:
 	@# Python ignores UF_HIDDEN .pth files; macOS can propagate that flag from a dot-directory.
 	@$(ENSURE_VENV_VISIBLE)
 	$(PY) -m pip install --upgrade pip
-	$(PY) -m pip install -c requirements-dev.lock -e '.[dev,mutation,parquet]'
+	$(PY) -m pip install -c requirements-dev.txt -e '.[dev,mutation,parquet]'
 	@# A later pip operation can restore inherited flags, so clear them after installation too.
 	@$(ENSURE_VENV_VISIBLE)
 
