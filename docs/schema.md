@@ -405,7 +405,7 @@ successful. `failure`, `dropoff`, and `handoff` require an explicit outcome valu
 
 ## Analysis schema
 
-`analysis.json` is a UTF-8 JSON object with `schema_version: "1.3"`. The packaged
+`analysis.json` is a UTF-8 JSON object with `schema_version: "1.4"`. The packaged
 [`analysis-v1.schema.json`](../src/journeygraph/schemas/analysis-v1.schema.json) describes the
 complete record shapes and required fields. Its public top-level sections are:
 
@@ -415,7 +415,7 @@ complete record shapes and required fields. Its public top-level sections are:
 | `config` | Meaning-changing options, currently the cohort key. |
 | `totals` | Input records, accepted events, traces, nodes, transitions, unique transitions, paths, and warnings. |
 | `outcomes` | Reconciled outcome `counts` and trace-level `rates`. |
-| `scores` | Summary of per-trace evaluation scores (`count`, `missing_count`, `sum`, `min`, `max`, `mean`, `p50`, `p95`): one value per trace that has a `score`; traces without one are counted as missing. Added in schema 1.3. |
+| `scores` | Summary of per-trace evaluation scores (`count`, `missing_count`, `sum`, `min`, `max`, `mean`, `p50`, `p95`): one value per trace that has a `score`; traces without one are counted as missing. `std` is the sample standard deviation of the scores (`null` below two scores). Added in schema 1.3; `std` in 1.4. |
 | `nodes` | Stable node IDs, labels, categories, event counts, trace counts, `error_event_count`, per-category `metrics` (`duration_ms`, `total_tokens`, `cost_usd`), and `trace_outcomes` of the traces that visit the category. |
 | `transitions` | Source/target IDs and labels, chronological-adjacency `weight`, distinct `trace_count`, and `trace_outcomes` of the traces that contain the transition. |
 | `entries`, `terminals` | First and last node counts across traces. |

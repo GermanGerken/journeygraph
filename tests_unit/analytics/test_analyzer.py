@@ -6,6 +6,8 @@ import json
 from dataclasses import replace
 from types import MappingProxyType
 
+import pytest
+
 from journeygraph.analytics import ANALYSIS_SCHEMA_VERSION, analyze_dataset
 from journeygraph.domain import NormalizedDataset
 
@@ -39,7 +41,7 @@ def test_analysis_matches_manual_totals_paths_and_transitions(
     analysis = analyze_dataset(analytical_dataset)
 
     # Assert
-    assert analysis["schema_version"] == ANALYSIS_SCHEMA_VERSION == "1.3"
+    assert analysis["schema_version"] == ANALYSIS_SCHEMA_VERSION == "1.4"
     assert analysis["totals"] == {
         "input_records": 20,
         "events": 18,
@@ -401,6 +403,10 @@ def test_trace_score_is_the_last_supplied_and_summarized_per_cohort() -> None:
     scores = analysis["scores"]
     assert (scores["count"], scores["missing_count"]) == (2, 1)
     assert scores["mean"] == 0.6
+    # sample standard deviation of 0.8 and 0.4
+    assert scores["std"] == pytest.approx(0.282842712475)
     cohorts = {item["value"]: item for item in analysis["cohorts"]["items"]}
     assert cohorts["x"]["scores"]["mean"] == 0.6
+    assert cohorts["x"]["scores"]["std"] == pytest.approx(0.282842712475)
     assert cohorts["y"]["scores"]["count"] == 0
+    assert cohorts["y"]["scores"]["std"] is None

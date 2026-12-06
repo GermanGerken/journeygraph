@@ -249,7 +249,7 @@ journeygraph diff last-week.jsonl this-week.jsonl --output-dir release-diff
 ```
 
 Both inputs are analyzed with identical options, then compared. The command writes
-`diff.json` (`diff_schema_version: "1.2"`) and a static, escaped `diff.html`, and prints each
+`diff.json` (`diff_schema_version: "1.3"`) and a static, escaped `diff.html`, and prints each
 notable change. The comparison covers outcome rates, success among known outcomes with a 95%
 Newcombe interval for the difference, categories (added, removed, common; trace share, error
 rate, p95 duration, success), transitions, path variants, cohorts, and mean score, cost,
@@ -260,6 +260,21 @@ comparison reports the mean per-trace score overall (`metrics.mean_score`) and p
 (`mean_score`, `mean_score_delta`). Unlike success among known outcomes, it does not depend on a
 success threshold, so a partial-credit change from 0.296 to 0.313 is a +0.017 score change, not a
 failure turning into a success.
+
+Two 95% intervals come with the overall mean-score change:
+
+- `metrics.mean_score.interval`: a Welch interval for the difference of the two means (unpaired),
+  from each side's score count, mean, and standard deviation. Per cohort the same interval is
+  `mean_score_interval`.
+- `metrics.mean_score.paired_interval`: a paired t-interval over the named cohorts present on both
+  sides, using each cohort's mean-score change. Use it when both runs cover the same tasks or
+  workflows (`--cohort-key workflow`): pairing removes the spread between tasks, which the
+  unpaired interval counts as noise. Each cohort counts once, so its mean difference can differ
+  from the overall delta when cohorts have different trace counts.
+
+Each interval is `null` below two values (two scored traces per side, or two paired cohorts) or
+when no value varies. Bounds are clipped to [-1, 1]. Intervals describe sampling uncertainty under
+the usual t-interval assumptions; with a handful of tasks they are wide, which is the point.
 
 Cohorts group traces by the metadata key `--cohort-key` (default `cohort`), so
 `--cohort-key workflow` compares each task or workflow on its own. For each cohort value the
@@ -305,11 +320,13 @@ max_unknown_rate = 0.5          # unknown outcomes among traces
 max_error_event_rate = 0.05     # error events among events
 max_mean_cost_per_trace = 0.05  # supplied cost; fails when no cost is present
 max_p95_duration_ms = 5000      # global event p95
+min_mean_score = 0.6            # mean per-trace score; fails when no score is present
 
 [regressions]                    # requires --baseline
 max_success_rate_drop = 0.05
 max_error_event_rate_increase = 0.02
 max_mean_cost_per_trace_increase = 0.25   # relative
+max_mean_score_drop = 0.05      # absolute drop of the mean score
 forbid_new_categories = true
 ```
 

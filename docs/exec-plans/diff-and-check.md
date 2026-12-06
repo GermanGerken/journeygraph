@@ -193,3 +193,21 @@ moved from 0% to 100%", while the mean reward did not move (0.414 on both sides)
   12 decimals because rewards such as 0.2666666666666667 exceed the 15-digit number contract.
 - **Not in this change.** `check` rules on the score (a minimum mean score, a maximum drop) and a
   confidence interval for the mean-score difference; both are natural follow-ups.
+
+## Amendment: score intervals and score rules (analysis 1.4, diff 1.3)
+
+Added on 2026-12-06. A mean-score change on a few tasks needs its uncertainty next to it: in the
+three-task harness ablation the mean score moved by +0.0004.
+
+- **Spread in the payload.** `scores` gains `std` (sample standard deviation), so intervals can be
+  computed from stored `analysis.json` files, keeping the rule that `diff` compares payloads.
+- **Welch interval** for the difference of two means, with Welch–Satterthwaite degrees of freedom.
+  The Student t quantile is computed in the standard library (regularized incomplete beta by
+  continued fraction, then bisection); it matches published two-sided 95% values to 1e-4.
+- **Paired t-interval over cohorts.** Ablations run the same tasks in both arms; between-task
+  spread dominates an unpaired interval (on the ablation: Welch -0.52 to +0.52, paired -0.04 to
+  +0.04). Pairs are the named cohorts present on both sides; each counts once.
+- **Rules.** `min_mean_score` (threshold) and `max_mean_score_drop` (regression, absolute) follow
+  the existing rules: unavailable values fail explicitly.
+- **Not in this change:** a rule on the interval itself (for example "fail only when the whole
+  interval is below -0.05"), and bootstrap intervals.

@@ -8,11 +8,12 @@ it never claims that a change caused another.
 from __future__ import annotations
 
 import math
+import statistics
 from collections.abc import Callable, Mapping, Sequence
 
 from .findings import DEFAULT_MIN_SUPPORT, wilson_bounds
 
-DIFF_SCHEMA_VERSION = "1.2"
+DIFF_SCHEMA_VERSION = "1.3"
 MAX_CHANGES = 15
 SUCCESS_RATE_THRESHOLD = 0.05
 SCORE_THRESHOLD = 0.05
@@ -119,6 +120,142 @@ def newcombe_interval(
         "low": _round(max(-1.0, difference - math.hypot(p2 - low2, high1 - p1))),
         "high": _round(min(1.0, difference + math.hypot(high2 - p2, p1 - low1))),
     }
+
+
+def _continued_fraction(a: float, b: float, x: float) -> float:
+    """Evaluate the incomplete-beta continued fraction with the modified Lentz method."""
+
+    tiny = 1e-300
+
+    def guard(value: float) -> float:
+        return tiny if abs(value) < tiny else value
+
+    c, d = 1.0, 1.0 / guard(1.0 - (a + b) * x / (a + 1.0))
+    result = d
+    for m in range(1, 500):
+        even = m * (b - m) * x / ((a - 1.0 + 2 * m) * (a + 2 * m))
+        d = 1.0 / guard(1.0 + even * d)
+        c = guard(1.0 + even / c)
+        result *= d * c
+        odd = -(a + m) * (a + b + m) * x / ((a + 2 * m) * (a + 1.0 + 2 * m))
+        d = 1.0 / guard(1.0 + odd * d)
+        c = guard(1.0 + odd / c)
+        step = d * c
+        result *= step
+        if abs(step - 1.0) < 1e-15:
+            break
+    return result
+
+
+def _regularized_beta(a: float, b: float, x: float) -> float:
+    """Return the regularized incomplete beta function I_x(a, b)."""
+
+    if x <= 0.0:
+        return 0.0
+    if x >= 1.0:
+        return 1.0
+    front = math.exp(
+        math.lgamma(a + b) - math.lgamma(a) - math.lgamma(b) + a * math.log(x) + b * math.log1p(-x)
+    )
+    if x < (a + 1.0) / (a + b + 2.0):
+        return front * _continued_fraction(a, b, x) / a
+    return 1.0 - front * _continued_fraction(b, a, 1.0 - x) / b
+
+
+def _student_t_cdf(value: float, df: float) -> float:
+    tail = 0.5 * _regularized_beta(df / 2.0, 0.5, df / (df + value * value))
+    return 1.0 - tail if value > 0 else tail
+
+
+def student_t_quantile(probability: float, df: float) -> float:
+    """Return the Student t quantile for ``0.5 < probability < 1`` and ``df > 0`` (any real df)."""
+
+    if not 0.5 < probability < 1.0 or not df > 0:
+        raise ValueError("probability must be in (0.5, 1) and df positive")
+    low, high = 0.0, 1.0
+    while _student_t_cdf(high, df) < probability:
+        high *= 2.0
+    for _ in range(200):
+        middle = (low + high) / 2.0
+        if _student_t_cdf(middle, df) < probability:
+            low = middle
+        else:
+            high = middle
+        if high - low < 1e-12:
+            break
+    return (low + high) / 2.0
+
+
+def welch_interval(
+    baseline: tuple[float | None, float | None, int],
+    candidate: tuple[float | None, float | None, int],
+) -> dict[str, object] | None:
+    """Return the 95% Welch interval for ``candidate - baseline`` mean, from (mean, std, n) pairs.
+
+    ``None`` when a side has fewer than two values or neither side varies. Scores lie in [0, 1],
+    so the bounds are clipped to [-1, 1].
+    """
+
+    (base_mean, base_std, base_n), (cand_mean, cand_std, cand_n) = baseline, candidate
+    if base_mean is None or cand_mean is None or base_std is None or cand_std is None:
+        return None
+    if base_n < 2 or cand_n < 2:
+        return None
+    base_var, cand_var = base_std**2 / base_n, cand_std**2 / cand_n
+    variance = base_var + cand_var
+    if variance == 0:
+        return None
+    df = variance**2 / (base_var**2 / (base_n - 1) + cand_var**2 / (cand_n - 1))
+    margin = student_t_quantile(0.975, df) * math.sqrt(variance)
+    difference = cand_mean - base_mean
+    return {
+        "method": "welch",
+        "level": 0.95,
+        "df": _round(df),
+        "low": _round(max(-1.0, difference - margin)),
+        "high": _round(min(1.0, difference + margin)),
+    }
+
+
+def paired_interval(differences: Sequence[float]) -> dict[str, object] | None:
+    """Return the 95% paired t-interval for the mean of per-pair differences.
+
+    Used for the mean-score change over cohorts present on both sides (for example the same
+    tasks run by two agent versions): pairing removes the spread between cohorts, which an
+    unpaired interval counts as noise. ``None`` below two pairs or when every difference is the
+    same. Each pair counts once, so the mean difference can differ from the overall delta when
+    cohorts have different trace counts.
+    """
+
+    if len(differences) < 2:
+        return None
+    spread = statistics.stdev(differences)
+    if spread == 0:
+        return None
+    mean = statistics.fmean(differences)
+    df = len(differences) - 1
+    margin = student_t_quantile(0.975, df) * spread / math.sqrt(len(differences))
+    return {
+        "method": "paired_t",
+        "level": 0.95,
+        "pairs": len(differences),
+        "df": df,
+        "mean_difference": _round(mean),
+        "low": _round(max(-1.0, mean - margin)),
+        "high": _round(min(1.0, mean + margin)),
+    }
+
+
+def _cohort_score_differences(cohorts: Mapping[str, object]) -> list[float]:
+    """Per-cohort mean-score deltas for named cohorts present on both sides."""
+
+    return [
+        delta
+        for item in _items(cohorts.get("items"))
+        if item.get("status") == "common"
+        and item.get("value") is not None
+        and (delta := _number(item.get("mean_score_delta"))) is not None
+    ]
 
 
 def _outcomes(baseline: Payload, candidate: Payload) -> dict[str, object]:
@@ -285,13 +422,16 @@ def _metric_side(report: Payload) -> dict[str, float | int | None]:
         "duration_p50_ms": _number(duration.get("p50")),
         "duration_p95_ms": _number(duration.get("p95")),
         "mean_score": _number(_mapping(report.get("scores")).get("mean")),
+        "score_std": _number(_mapping(report.get("scores")).get("std")),
         "cost_present": cost_present,
         "duration_present": _int(duration.get("count")),
         "score_present": _int(_mapping(report.get("scores")).get("count")),
     }
 
 
-def _metrics(baseline: Payload, candidate: Payload) -> dict[str, object]:
+def _metrics(
+    baseline: Payload, candidate: Payload, cohorts: Mapping[str, object]
+) -> dict[str, object]:
     base, cand = _metric_side(baseline), _metric_side(candidate)
     result: dict[str, object] = {}
     for name in (
@@ -302,12 +442,19 @@ def _metrics(baseline: Payload, candidate: Payload) -> dict[str, object]:
         "mean_score",
     ):
         base_value, cand_value = _number(base[name]), _number(cand[name])
-        result[name] = {
+        entry: dict[str, object] = {
             "baseline": base_value,
             "candidate": cand_value,
             "delta": _delta(base_value, cand_value),
             "relative_delta": _relative(base_value, cand_value),
         }
+        if name == "mean_score":
+            entry["interval"] = welch_interval(
+                (base_value, _number(base["score_std"]), _int(base["score_present"])),
+                (cand_value, _number(cand["score_std"]), _int(cand["score_present"])),
+            )
+            entry["paired_interval"] = paired_interval(_cohort_score_differences(cohorts))
+        result[name] = entry
     result["present_counts"] = {
         "baseline": {
             "cost": base["cost_present"],
@@ -345,6 +492,7 @@ def _cohort_side(item: Mapping[str, object] | None) -> dict[str, object] | None:
         else None,
         "cost_present": cost_present,
         "mean_score": _number(_mapping(item.get("scores")).get("mean")),
+        "score_std": _number(_mapping(item.get("scores")).get("std")),
         "score_present": _int(_mapping(item.get("scores")).get("count")),
     }
 
@@ -377,6 +525,18 @@ def _cohorts(baseline: Payload, candidate: Payload) -> dict[str, object]:
                 ),
                 "mean_score_delta": _delta(
                     _number(before.get("mean_score")), _number(after.get("mean_score"))
+                ),
+                "mean_score_interval": welch_interval(
+                    (
+                        _number(before.get("mean_score")),
+                        _number(before.get("score_std")),
+                        _int(before.get("score_present")),
+                    ),
+                    (
+                        _number(after.get("mean_score")),
+                        _number(after.get("score_std")),
+                        _int(after.get("score_present")),
+                    ),
                 ),
                 "mean_events_per_trace_delta": _delta(
                     _number(before.get("mean_events_per_trace")),
@@ -655,6 +815,7 @@ def compare_analyses(
 
     if isinstance(min_support, bool) or not isinstance(min_support, int) or min_support < 1:
         raise ValueError("min_support must be a positive integer")
+    cohorts = _cohorts(baseline, candidate)
     diff: dict[str, object] = {
         "diff_schema_version": DIFF_SCHEMA_VERSION,
         "config": {
@@ -690,8 +851,8 @@ def compare_analyses(
             _variant_description,
             "variant_id",
         ),
-        "metrics": _metrics(baseline, candidate),
-        "cohorts": _cohorts(baseline, candidate),
+        "metrics": _metrics(baseline, candidate, cohorts),
+        "cohorts": cohorts,
     }
     diff["changes"] = _changes(diff, min_support)
     return diff

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import statistics
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
@@ -18,6 +19,7 @@ from ._adapters import (
     TraceLike,
     issue_payload,
     issue_sort_key,
+    json_number,
     json_scalar,
     scalar_identity,
     text,
@@ -26,7 +28,7 @@ from .findings import DEFAULT_MIN_SUPPORT, build_findings
 from .metrics import summarize_metric
 from .variants import path_variants, sequence_patterns
 
-ANALYSIS_SCHEMA_VERSION = "1.3"
+ANALYSIS_SCHEMA_VERSION = "1.4"
 _STANDARD_OUTCOMES = ("success", "failure", "handoff", "dropoff", "unknown")
 
 
@@ -77,9 +79,16 @@ def _trace_score(events: Sequence[EventLike]) -> Decimal | None:
 
 
 def _scores(views: Sequence[_TraceView]) -> dict[str, object]:
-    """Summarize per-trace evaluation scores; traces without a score count as missing."""
+    """Summarize per-trace evaluation scores; traces without a score count as missing.
 
-    return summarize_metric(view.score for view in views)
+    ``std`` is the sample standard deviation of the scores (``null`` below two scores); with
+    ``mean`` and ``count`` it lets a stored ``analysis.json`` be compared with an interval.
+    """
+
+    summary = summarize_metric(view.score for view in views)
+    values = [view.score for view in views if view.score is not None]
+    summary["std"] = json_number(statistics.stdev(values)) if len(values) >= 2 else None
+    return summary
 
 
 def _trace_views(dataset: DatasetLike) -> tuple[_TraceView, ...]:
