@@ -70,7 +70,9 @@ def test_ci_contract_rejects_actions_not_pinned_to_a_commit(
     (workflow_dir / "ci.yml").write_text(
         "jobs:\n  quality:\n    steps:\n"
         f"      - uses: actions/checkout@{'a' * 40} # v7.0.1\n"
-        "      - uses: actions/setup-python@v7\n",
+        "      - uses: actions/setup-python@v7\n"
+        "      - name: Upload\n"
+        '        uses: "actions/upload-artifact@v7"\n',
         encoding="utf-8",
     )
     monkeypatch.setattr(check_docs, "ROOT", tmp_path)
@@ -78,10 +80,11 @@ def test_ci_contract_rejects_actions_not_pinned_to_a_commit(
     # Act
     failures = check_docs._check_ci_workflow()
 
-    # Assert
+    # Assert: both step forms are checked, and a pinned action is accepted
     unpinned = [failure for failure in failures if "full immutable commit SHA" in failure]
     assert unpinned == [
-        "CI workflow action must use a full immutable commit SHA: actions/setup-python@v7"
+        "CI workflow action must use a full immutable commit SHA: actions/setup-python@v7",
+        "CI workflow action must use a full immutable commit SHA: actions/upload-artifact@v7",
     ]
 
 

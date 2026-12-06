@@ -53,7 +53,10 @@ REQUIRED_FILES = (
 )
 LOCAL_LINK = re.compile(r"\[[^]]+\]\((?!https?://|mailto:|#)(?P<target>[^)]+)\)")
 PUBLIC_ISSUE_URL = re.compile(r"https://github\.com/GermanGerken/journeygraph/issues/[1-9][0-9]*")
-EXTERNAL_ACTION = re.compile(r"^\s*uses:\s*(?P<action>[^@\s]+)@(?P<ref>[^\s#]+)", re.MULTILINE)
+# A step's `uses:` either opens the list item (`- uses: ...`) or follows another key.
+EXTERNAL_ACTION = re.compile(
+    r"^\s*(?:-\s+)?uses:\s*[\"']?(?P<action>[^@\s\"']+)@(?P<ref>[^\s#\"']+)", re.MULTILINE
+)
 AGENT_REGRESSION_EXAMPLE = Path("examples/agent-regression")
 # The README states the exit code and stdout of `journeygraph check` for the example.
 DOCUMENTED_CHECK = re.compile(
