@@ -1,7 +1,8 @@
 # ATIF Trajectory Import ExecPlan
 
 Status: **implemented and merged in #50** (2026-12-03); owner chose option A for all three
-decisions. Released in 0.6.0.
+decisions. Released in 0.6.0. Amended by #59 (one tool call per agent step), released in
+0.7.0.
 
 ## Purpose and observable outcome
 
@@ -146,3 +147,17 @@ file path relative to the input directory).
 - 2026-12-03: checked on the three real PLE dev trajectories outside the repository: 836 events,
   3 traces, 3 `atif_synthetic_time` warnings; with `--success-threshold 0.3` the trial with reward
   0.379 is a success and the two below are failures; `analyze` writes all artifacts.
+
+## Amendment: one tool call per agent step (`--atif-steps tool-call`)
+
+Added on 2026-12-06 in #59; released in 0.7.0. In ATIF an agent step is one model response,
+which may call several tools. The PLE competition kit records one tool call per agent step
+instead, so the default mapping counted every tool call as a model inference, as in the
+check on the PLE dev trajectories above.
+
+- **An explicit mode, not a guess.** With `--atif-steps tool-call`, an agent step with tool
+  calls becomes its `tool` steps under the root, and an agent step without one (the final
+  reply) becomes the `llm` step. The default keeps the ATIF meaning.
+- **A hint in the default mode.** A trajectory whose `notes` start with the kit's
+  `serve stop condition:` gets an `atif_tool_call_steps` warning that suggests the option.
+  `notes` is only tested for that prefix and never exported.
