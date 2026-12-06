@@ -10,6 +10,10 @@ changes may occur in minor versions, but they must be called out with migration 
 
 ### Added
 
+- `--atif-steps tool-call` for `--format atif`: reads trajectories that record one tool call
+  per agent step, as the PLE competition kit writes them, without counting every tool call as
+  a model inference. In the default mode such trajectories get an `atif_tool_call_steps`
+  warning that suggests the option.
 - `journeygraph inspect` suggests the `score` field for a numeric column named like `score`,
   `reward`, or `grade` whose values all lie from 0 to 1, and reports such columns with the new
   `unit_interval` hint.

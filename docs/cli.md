@@ -38,7 +38,7 @@ journeygraph --version
 | OTLP JSON Lines | explicit `--format otlp-jsonl` only | Experimental importer for Collector file-exporter output: one request object per non-empty line, same mapping as OTLP/JSON. |
 | OTLP protobuf | explicit `--format otlp-proto` only | Experimental importer for one binary `ExportTraceServiceRequest` (an OTLP/HTTP protobuf body), same mapping. |
 | OTLP protobuf file | explicit `--format otlp-proto-file` only | Experimental importer for Collector file-exporter `format: proto` output: uncompressed, 4-byte big-endian length-prefixed messages. |
-| ATIF | explicit `--format atif` only | Experimental importer for Agent Trajectory Interchange Format files (Harbor): one trajectory file, or a directory whose `trajectory.json` files are read as one trace each. `--success-threshold REWARD` (default `1.0`) turns a Harbor verifier reward into `success` or `failure`; it is a usage error with other formats. See [ATIF import](schema.md#experimental-atif-import). |
+| ATIF | explicit `--format atif` only | Experimental importer for Agent Trajectory Interchange Format files (Harbor): one trajectory file, or a directory whose `trajectory.json` files are read as one trace each. `--success-threshold REWARD` (default `1.0`) turns a Harbor verifier reward into `success` or `failure`. `--atif-steps tool-call` reads trajectories that record one tool call per agent step (as the PLE competition kit writes them). Both are usage errors with other formats. See [ATIF import](schema.md#experimental-atif-import). |
 
 Auto-detection is extension-based. `.json` is intentionally ambiguous and is not inferred as
 OTLP. See [Data and Analysis Schemas](schema.md) for exact contracts and upstream OTLP sources.
@@ -90,7 +90,7 @@ follow vendor documentation only and were not tested against real exports; see
 ```text
 journeygraph validate INPUT
     [--format auto|jsonl|csv|parquet|otlp-json|otlp-jsonl|otlp-proto|otlp-proto-file|atif]
-    [--success-threshold REWARD]
+    [--success-threshold REWARD] [--atif-steps inference|tool-call]
     [--mapping FILE | --preset NAME]
     [--allow-metadata-key KEY ...]
     [--normalized-out PATH]
@@ -158,7 +158,7 @@ unreadable input are exit code `2`, I/O errors `3`, and an output conflict `4`.
 ```text
 journeygraph analyze INPUT --output-dir DIR
     [--format auto|jsonl|csv|parquet|otlp-json|otlp-jsonl|otlp-proto|otlp-proto-file|atif]
-    [--success-threshold REWARD]
+    [--success-threshold REWARD] [--atif-steps inference|tool-call]
     [--mapping FILE | --preset NAME]
     [--allow-metadata-key KEY ...]
     [--cohort-key KEY]
@@ -234,7 +234,7 @@ requires `--force`.
 ```text
 journeygraph diff BASELINE CANDIDATE --output-dir DIR
     [--format auto|jsonl|csv|parquet|otlp-json|otlp-jsonl|otlp-proto|otlp-proto-file|atif]
-    [--success-threshold REWARD]
+    [--success-threshold REWARD] [--atif-steps inference|tool-call]
     [--mapping FILE | --preset NAME]
     [--allow-metadata-key KEY ...]
     [--cohort-key KEY]

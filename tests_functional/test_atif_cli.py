@@ -132,3 +132,72 @@ def test_success_threshold_without_atif_is_a_usage_error(
     result.assert_exit(2)
     assert_no_traceback(result)
     assert "--success-threshold applies only to --format atif" in result.stderr
+
+
+def _write_kit_run(root: Path) -> Path:
+    agent_dir = root / "task-a__1" / "agent"
+    agent_dir.mkdir(parents=True)
+    steps: list[dict[str, object]] = [
+        {"step_id": 1, "source": "user", "message": _CONTENT_SENTINEL}
+    ]
+    for number, call in enumerate(["bash", "read_file", "bash"], start=2):
+        steps.append(
+            {
+                "step_id": number,
+                "source": "agent",
+                "message": "",
+                "tool_calls": [
+                    {"tool_call_id": f"c{number}", "function_name": call, "arguments": {}}
+                ],
+                "observation": {
+                    "results": [{"source_call_id": f"c{number}", "content": _CONTENT_SENTINEL}]
+                },
+            }
+        )
+    steps.append({"step_id": 5, "source": "agent", "message": _CONTENT_SENTINEL})
+    trajectory = {
+        "schema_version": "ATIF-v1.7",
+        "session_id": "task-a__1__agent",
+        "agent": {"name": "harness", "version": "1", "model_name": "model-x"},
+        "steps": steps,
+        "notes": "serve stop condition: done",
+    }
+    (agent_dir / "trajectory.json").write_text(json.dumps(trajectory), encoding="utf-8")
+    return root
+
+
+def test_tool_call_steps_mode_reads_one_tool_call_per_step(
+    cli: Callable[..., CommandResult], tmp_path: Path
+) -> None:
+    # Arrange
+    run = _write_kit_run(tmp_path / "run")
+
+    # Act
+    default = cli("validate", run, "--format", "atif")
+    tool_calls = cli("validate", run, "--format", "atif", "--atif-steps", "tool-call")
+
+    # Assert: the default counts four inferences and suggests the mode; tool-call mode
+    # keeps the agent, three tool steps, and the final reply.
+    default.assert_exit(0)
+    assert "valid: 8 event(s), 1 trace(s)" in default.stdout
+    assert "[atif_tool_call_steps]" in default.stdout
+    tool_calls.assert_exit(0)
+    assert "valid: 5 event(s), 1 trace(s)" in tool_calls.stdout
+    assert "[atif_tool_call_steps]" not in tool_calls.stdout
+    assert _CONTENT_SENTINEL not in default.stdout + tool_calls.stdout
+
+
+def test_atif_steps_without_atif_is_a_usage_error(
+    cli: Callable[..., CommandResult], tmp_path: Path
+) -> None:
+    # Arrange
+    events = tmp_path / "events.jsonl"
+    events.write_text("", encoding="utf-8")
+
+    # Act
+    result = cli("validate", events, "--atif-steps", "tool-call")
+
+    # Assert
+    result.assert_exit(2)
+    assert_no_traceback(result)
+    assert "--atif-steps applies only to --format atif" in result.stderr

@@ -365,3 +365,51 @@ def test_reward_in_range_becomes_the_root_score(reward: float, expected: Decimal
 
     # Assert
     assert root.get("score") == expected
+
+
+def _kit_trajectory() -> dict[str, object]:
+    """One tool call per agent step, then a final reply, as the PLE competition kit writes."""
+    steps: list[dict[str, object]] = [
+        {"step_id": 1, "source": "user", "message": _CONTENT_SENTINEL}
+    ]
+    for number, name in enumerate(["bash", "read_file", "bash"], start=2):
+        steps.append({**_agent_step(number, [name]), "message": ""})
+    steps.append({"step_id": 5, "source": "agent", "message": _CONTENT_SENTINEL})
+    return _trajectory(steps, notes="serve stop condition: done")
+
+
+def test_tool_call_mode_maps_kit_steps_to_tool_steps_and_a_final_reply() -> None:
+    # Act
+    imported = map_trajectory(
+        _kit_trajectory(), location="f", fallback_trace_id="t", step_mode="tool-call"
+    )
+
+    # Assert
+    shape = [
+        (r.data["operation_type"], r.data["component"], r.data.get("parent_step_id"))
+        for r in imported.records
+    ]
+    assert shape == [
+        ("agent", "demo-harness", None),
+        ("tool", "bash", "agent"),
+        ("tool", "read_file", "agent"),
+        ("tool", "bash", "agent"),
+        ("llm", "chat", "agent"),
+    ]
+    assert "atif_tool_call_steps" not in {warning.code for warning in imported.warnings}
+
+
+def test_kit_trajectories_in_inference_mode_get_a_hint() -> None:
+    # Act
+    imported = map_trajectory(_kit_trajectory(), location="f", fallback_trace_id="t")
+
+    # Assert: four inferences (three tool steps and the reply), and a hint to switch modes
+    assert [r.data["operation_type"] for r in imported.records].count("llm") == 4
+    assert "atif_tool_call_steps" in {warning.code for warning in imported.warnings}
+    hint = next(w for w in imported.warnings if w.code == "atif_tool_call_steps")
+    assert _CONTENT_SENTINEL not in str(hint)
+
+
+def test_unknown_step_mode_is_rejected() -> None:
+    with pytest.raises(ValueError, match="step_mode"):
+        map_trajectory(_kit_trajectory(), location="f", fallback_trace_id="t", step_mode="steps")

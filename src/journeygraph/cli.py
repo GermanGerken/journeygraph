@@ -72,6 +72,15 @@ def _add_format(parser: argparse.ArgumentParser) -> None:
             "atif only: a Harbor verifier reward at or above this value is a success (default: 1.0)"
         ),
     )
+    parser.add_argument(
+        "--atif-steps",
+        choices=("inference", "tool-call"),
+        default=None,
+        help=(
+            "atif only: an agent step is one model inference (default) or one tool call, as the "
+            "PLE competition kit writes them"
+        ),
+    )
 
 
 def _reward_threshold(value: str) -> float:
@@ -363,6 +372,7 @@ def _run_validate(args: argparse.Namespace) -> int:
         allow_metadata_keys=args.allow_metadata_key,
         mapping=_selected_mapping(args),
         success_threshold=args.success_threshold,
+        atif_steps=args.atif_steps,
     )
     if args.normalized_out is not None:
         write_text_file(
@@ -390,6 +400,7 @@ def _run_analyze(args: argparse.Namespace) -> int:
         trace_filter=args.trace_filter,
         mapping=_selected_mapping(args),
         success_threshold=args.success_threshold,
+        atif_steps=args.atif_steps,
     )
     artifacts = write_analysis(analysis, args.output_dir, force=args.force)
     print(
@@ -452,6 +463,7 @@ def _analysis_options(args: argparse.Namespace) -> dict[str, Any]:
         "trace_filter": args.trace_filter,
         "mapping": _selected_mapping(args),
         "success_threshold": args.success_threshold,
+        "atif_steps": args.atif_steps,
     }
 
 

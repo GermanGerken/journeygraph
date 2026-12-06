@@ -12,7 +12,7 @@ from journeygraph.analytics.compare import compare_analyses
 from journeygraph.domain.models import Issue, NormalizedDataset
 from journeygraph.exceptions import UsageError
 from journeygraph.ingestion import read_records
-from journeygraph.ingestion.atif import read_atif
+from journeygraph.ingestion.atif import ATIF_STEP_MODES, read_atif
 from journeygraph.ingestion.mapping import (
     FieldMapping,
     apply_mapping,
@@ -65,13 +65,15 @@ def validate_file(
     allow_metadata_keys: Iterable[str] = (),
     mapping: FieldMapping | str | Path | None = None,
     success_threshold: float | None = None,
+    atif_steps: str | None = None,
 ) -> NormalizedDataset:
     """Read and validate a local input file without writing output.
 
     ``mapping`` (a :class:`FieldMapping` or the path of a TOML mapping file) converts arbitrary
     JSON Lines, CSV, or Parquet records to canonical events before validation.
     ``success_threshold`` applies to ``atif`` input only: a Harbor verifier reward at or above
-    it is a success (default ``1.0``).
+    it is a success (default ``1.0``). ``atif_steps`` (``atif`` only) is ``"inference"`` (default)
+    or ``"tool-call"`` for trajectories that record one tool call per agent step.
     """
 
     field_mapping = _resolve_mapping(mapping)
@@ -82,10 +84,16 @@ def validate_file(
         raise UsageError("--mapping cannot be combined with an ATIF input format")
     if success_threshold is not None and selected_format != "atif":
         raise UsageError("--success-threshold applies only to --format atif")
+    if atif_steps is not None and selected_format != "atif":
+        raise UsageError("--atif-steps applies only to --format atif")
+    if atif_steps is not None and atif_steps not in ATIF_STEP_MODES:
+        raise UsageError(f"--atif-steps must be one of {', '.join(ATIF_STEP_MODES)}")
     importer_warnings: tuple[Issue, ...] = ()
     if selected_format == "atif":
         imported = read_atif(
-            input_path, success_threshold=1.0 if success_threshold is None else success_threshold
+            input_path,
+            success_threshold=1.0 if success_threshold is None else success_threshold,
+            step_mode=atif_steps or "inference",
         )
         records, importer_warnings = imported.records, imported.warnings
     else:
@@ -125,6 +133,7 @@ def analyze_file(
     trace_filter: TraceFilter | None = None,
     mapping: FieldMapping | str | Path | None = None,
     success_threshold: float | None = None,
+    atif_steps: str | None = None,
 ) -> Analysis:
     """Validate, optionally filter, and analyze one local file with no filesystem output."""
 
@@ -139,6 +148,7 @@ def analyze_file(
         allow_metadata_keys=retained_keys,
         mapping=mapping,
         success_threshold=success_threshold,
+        atif_steps=atif_steps,
     )
     selected = trace_filter or TraceFilter()
     filters = describe_filter(selected, len(dataset.traces))
@@ -208,6 +218,7 @@ def compare_files(
     trace_filter: TraceFilter | None = None,
     mapping: FieldMapping | str | Path | None = None,
     success_threshold: float | None = None,
+    atif_steps: str | None = None,
 ) -> Comparison:
     """Analyze two local files with the same options and compare them."""
 
@@ -219,6 +230,7 @@ def compare_files(
         "trace_filter": trace_filter,
         "mapping": _resolve_mapping(mapping),
         "success_threshold": success_threshold,
+        "atif_steps": atif_steps,
     }
     baseline = analyze_file(baseline_path, **options)
     candidate = analyze_file(candidate_path, **options)
