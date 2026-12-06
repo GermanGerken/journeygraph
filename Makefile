@@ -22,16 +22,16 @@ setup:
 
 format:
 	@$(ENSURE_VENV_VISIBLE)
-	$(RUFF) format src tests_unit tests_integration tests_functional scripts
-	$(RUFF) check --fix src tests_unit tests_integration tests_functional scripts
+	$(RUFF) format src tests_unit tests_integration tests_functional scripts examples
+	$(RUFF) check --fix src tests_unit tests_integration tests_functional scripts examples
 
 format-check:
 	@$(ENSURE_VENV_VISIBLE)
-	$(RUFF) format --check src tests_unit tests_integration tests_functional scripts
+	$(RUFF) format --check src tests_unit tests_integration tests_functional scripts examples
 
 lint:
 	@$(ENSURE_VENV_VISIBLE)
-	$(RUFF) check src tests_unit tests_integration tests_functional scripts
+	$(RUFF) check src tests_unit tests_integration tests_functional scripts examples
 
 typecheck:
 	@$(ENSURE_VENV_VISIBLE)

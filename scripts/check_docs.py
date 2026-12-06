@@ -1,4 +1,4 @@
-"""Check durable documentation, local links, schemas, and the packaged demo."""
+"""Check durable documentation, local links, schemas, workflows, the demo, and an example."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ import re
 # The repository check invokes Git with a fixed argument vector and no shell.
 import subprocess  # nosec B404
 import sys
+import tempfile
 import tomllib
 from pathlib import Path
 from typing import cast
@@ -52,7 +53,15 @@ REQUIRED_FILES = (
 )
 LOCAL_LINK = re.compile(r"\[[^]]+\]\((?!https?://|mailto:|#)(?P<target>[^)]+)\)")
 PUBLIC_ISSUE_URL = re.compile(r"https://github\.com/GermanGerken/journeygraph/issues/[1-9][0-9]*")
-EXTERNAL_ACTION = re.compile(r"^\s*uses:\s*(?P<action>[^@\s]+)@(?P<ref>[^\s#]+)", re.MULTILINE)
+# A step's `uses:` either opens the list item (`- uses: ...`) or follows another key.
+EXTERNAL_ACTION = re.compile(
+    r"^\s*(?:-\s+)?uses:\s*[\"']?(?P<action>[^@\s\"']+)@(?P<ref>[^\s#\"']+)", re.MULTILINE
+)
+AGENT_REGRESSION_EXAMPLE = Path("examples/agent-regression")
+# The README states the exit code and stdout of `journeygraph check` for the example.
+DOCUMENTED_CHECK = re.compile(
+    r"exits with code (?P<code>\d+) and prints:\n\n```text\n(?P<output>.*?)```", re.DOTALL
+)
 
 
 def _error(message: str) -> None:
@@ -500,15 +509,19 @@ def _check_release_workflow() -> list[str]:
         failures.append("release workflow must grant id-token: write to exactly one job")
     if workflow.count("ref: ${{ github.sha }}") != 2:
         failures.append("release workflow must bind both checkouts to the release event commit")
-    failures.extend(
-        (
-            "release workflow action must use a full immutable commit SHA: "
-            f"{match.group('action')}@{match.group('ref')}"
-        )
+    failures.extend(_unpinned_actions(workflow, "release workflow"))
+    return failures
+
+
+def _unpinned_actions(workflow: str, label: str) -> list[str]:
+    """Return a failure for each action that is not pinned to a full commit SHA."""
+
+    return [
+        f"{label} action must use a full immutable commit SHA: "
+        f"{match.group('action')}@{match.group('ref')}"
         for match in EXTERNAL_ACTION.finditer(workflow)
         if re.fullmatch(r"[0-9a-f]{40}", match.group("ref")) is None
-    )
-    return failures
+    ]
 
 
 def _check_ci_workflow() -> list[str]:
@@ -527,6 +540,7 @@ def _check_ci_workflow() -> list[str]:
         for fragment in required_fragments
         if fragment not in workflow
     )
+    failures.extend(_unpinned_actions(workflow, "CI workflow"))
     return failures
 
 
@@ -548,6 +562,64 @@ def _check_demo() -> list[str]:
     return failures
 
 
+def _check_agent_regression_example() -> list[str]:
+    """Run the agent-regression example and compare `check` with what its README shows."""
+
+    example = ROOT / AGENT_REGRESSION_EXAMPLE
+    readme = (example / "README.md").read_text(encoding="utf-8")
+    documented = DOCUMENTED_CHECK.search(readme)
+    if documented is None:
+        return [f"{AGENT_REGRESSION_EXAMPLE}/README.md must show the output of journeygraph check"]
+    try:
+        with tempfile.TemporaryDirectory() as directory:
+            baseline = Path(directory) / "baseline.jsonl"
+            candidate = Path(directory) / "candidate.jsonl"
+            diff_dir = Path(directory) / "diff"
+            cli = ["-m", "journeygraph"]
+            steps = (
+                ["simulate_agent.py", "baseline", str(baseline)],
+                ["simulate_agent.py", "candidate", str(candidate)],
+                [*cli, "diff", str(baseline), str(candidate), "--output-dir", str(diff_dir)],
+            )
+            for step in steps:
+                completed = _run_python(step, cwd=example)
+                if completed.returncode != 0:
+                    return [
+                        f"{AGENT_REGRESSION_EXAMPLE} failed at {' '.join(step[:3])}: "
+                        f"{completed.stderr.strip()}"
+                    ]
+            options = ["--rules", "rules.toml", "--baseline", str(baseline)]
+            check = _run_python([*cli, "check", str(candidate), *options], cwd=example)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        return [f"{AGENT_REGRESSION_EXAMPLE} could not run: {error}"]
+    failures: list[str] = []
+    expected_code = int(documented.group("code"))
+    if check.returncode != expected_code:
+        failures.append(
+            f"{AGENT_REGRESSION_EXAMPLE}: journeygraph check exited {check.returncode}, "
+            f"README.md says {expected_code}"
+        )
+    if check.stdout != documented.group("output"):
+        failures.append(
+            f"{AGENT_REGRESSION_EXAMPLE}: journeygraph check output differs from README.md:\n"
+            f"{check.stdout}"
+        )
+    return failures
+
+
+def _run_python(arguments: list[str], *, cwd: Path) -> subprocess.CompletedProcess[str]:
+    """Run this interpreter with a fixed argument vector and no shell."""
+
+    return subprocess.run(  # nosec B603
+        [sys.executable, *arguments],
+        cwd=cwd,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=300,
+    )
+
+
 def main() -> int:
     """Run all deterministic offline documentation checks."""
 
@@ -561,6 +633,7 @@ def main() -> int:
     failures.extend(_check_release_workflow())
     failures.extend(_check_ci_workflow())
     failures.extend(_check_demo())
+    failures.extend(_check_agent_regression_example())
     if failures:
         for failure in failures:
             _error(failure)
