@@ -15,7 +15,8 @@ from typing import cast
 
 from journeygraph.domain.models import SourceRecord
 from journeygraph.exceptions import FormatError
-from journeygraph.ingestion.otlp import _format_error, _request_records
+from journeygraph.ingestion._errors import format_error
+from journeygraph.ingestion.otlp import request_records
 
 _VARINT, _I64, _LEN, _I32 = 0, 1, 2, 5
 _ZSTD_MAGIC = b"\x28\xb5\x2f\xfd"
@@ -246,7 +247,7 @@ def decode_request(data: bytes, start: int = 0, end: int | None = None) -> Messa
 
 def _malformed(error: _Malformed, prefix: str) -> FormatError:
     location = f"{prefix}byte {error.offset}"
-    return _format_error(
+    return format_error(
         "malformed_otlp_proto",
         location,
         error.message,
@@ -256,7 +257,7 @@ def _malformed(error: _Malformed, prefix: str) -> FormatError:
 
 def _compressed(data: bytes, location: str) -> FormatError | None:
     if data.startswith(_ZSTD_MAGIC) or data.startswith(_GZIP_MAGIC):
-        return _format_error(
+        return format_error(
             "compressed_otlp_proto",
             location,
             "input is zstd or gzip compressed",
@@ -277,7 +278,7 @@ def read_otlp_proto(path: Path) -> tuple[SourceRecord, ...]:
     except _Malformed as error:
         raise _malformed(error, "") from None
     records: list[SourceRecord] = []
-    _request_records(payload, "", records)
+    request_records(payload, "", records)
     return tuple(records)
 
 
@@ -289,7 +290,7 @@ def read_otlp_proto_file(path: Path) -> tuple[SourceRecord, ...]:
     if compressed is not None:
         raise compressed
     if not data:
-        raise _format_error(
+        raise format_error(
             "empty_otlp_proto_file",
             "file",
             "no length-prefixed OTLP messages were found",
@@ -301,7 +302,7 @@ def read_otlp_proto_file(path: Path) -> tuple[SourceRecord, ...]:
         message += 1
         prefix = f"message {message}."
         if position + _PREFIX.size > len(data):
-            raise _format_error(
+            raise format_error(
                 "malformed_otlp_proto",
                 f"{prefix}byte {position}",
                 "length prefix is truncated",
@@ -311,7 +312,7 @@ def read_otlp_proto_file(path: Path) -> tuple[SourceRecord, ...]:
         start = position + _PREFIX.size
         end = start + length
         if end > len(data):
-            raise _format_error(
+            raise format_error(
                 "malformed_otlp_proto",
                 f"{prefix}byte {position}",
                 "message length exceeds the file",
@@ -324,6 +325,6 @@ def read_otlp_proto_file(path: Path) -> tuple[SourceRecord, ...]:
             payload = decode_request(data, start, end)
         except _Malformed as error:
             raise _malformed(error, prefix) from None
-        _request_records(payload, f"message {message}", records)
+        request_records(payload, f"message {message}", records)
         position = end
     return tuple(records)

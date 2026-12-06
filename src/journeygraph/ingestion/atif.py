@@ -22,7 +22,8 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 from journeygraph.domain.models import Issue, SourceRecord
-from journeygraph.exceptions import FileOperationError, FormatError
+from journeygraph.exceptions import FileOperationError
+from journeygraph.ingestion._errors import format_error
 
 TRAJECTORY_FILE_NAME = "trajectory.json"
 _VERSION = re.compile(r"ATIF-v1\.([0-8])")
@@ -49,10 +50,6 @@ class AtifImport:
 
     records: tuple[SourceRecord, ...]
     warnings: tuple[Issue, ...]
-
-
-def _format_error(code: str, location: str, message: str, hint: str) -> FormatError:
-    return FormatError(f"[{code}] {location}: {message}. Fix: {hint}")
 
 
 def _warning(code: str, location: str, message: str, hint: str) -> Issue:
@@ -200,7 +197,7 @@ def _step_end(
 def _check_version(document: Mapping[str, object], location: str) -> None:
     version = document.get("schema_version")
     if not isinstance(version, str) or _VERSION.fullmatch(version) is None:
-        raise _format_error(
+        raise format_error(
             "unsupported_atif_version",
             f"{location}.schema_version",
             "schema_version must be ATIF-v1.0 through ATIF-v1.8",
@@ -209,7 +206,7 @@ def _check_version(document: Mapping[str, object], location: str) -> None:
     if not isinstance(document.get("steps"), list) or not isinstance(
         document.get("agent"), Mapping
     ):
-        raise _format_error(
+        raise format_error(
             "invalid_atif_trajectory",
             location,
             "a trajectory needs an agent object and a steps array",
@@ -433,7 +430,7 @@ def map_trajectory(
     """Map one decoded root trajectory to source records; pure, with no filesystem access."""
 
     if not isinstance(document, Mapping):
-        raise _format_error(
+        raise format_error(
             "invalid_atif_trajectory",
             location,
             "a trajectory file must contain one JSON object",
@@ -505,14 +502,14 @@ def _read_json(path: Path, location: str) -> object:
     try:
         return json.loads(path.read_text(encoding="utf-8-sig"))
     except json.JSONDecodeError as error:
-        raise _format_error(
+        raise format_error(
             "malformed_atif_json",
             location,
             f"file is not valid JSON (line {error.lineno}, column {error.colno})",
             "pass complete ATIF trajectory JSON files",
         ) from error
     except ValueError as error:
-        raise _format_error(
+        raise format_error(
             "malformed_atif_json",
             location,
             "JSON value exceeds decoder limits",
@@ -539,7 +536,7 @@ def read_atif(path: str | Path, *, success_threshold: float = 1.0) -> AtifImport
     input_path = Path(path)
     files = _trajectory_files(input_path)
     if not files:
-        raise _format_error(
+        raise format_error(
             "no_atif_trajectories",
             "input",
             f"no {TRAJECTORY_FILE_NAME} files were found below the directory",
@@ -561,7 +558,7 @@ def read_atif(path: str | Path, *, success_threshold: float = 1.0) -> AtifImport
         )
         trace_id = str(imported.records[0].data["trace_id"])
         if trace_id in seen:
-            raise _format_error(
+            raise format_error(
                 "duplicate_atif_trace",
                 location,
                 f"session_id is also used by file[{seen[trace_id]}]",

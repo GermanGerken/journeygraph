@@ -5,7 +5,9 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from html import escape
 
+from journeygraph.analytics._payload import as_mapping
 from journeygraph.analytics.findings import LOW_SUPPORT_THRESHOLD
+from journeygraph.reporting._format import format_cell, format_percent, render_table
 from journeygraph.reporting.serialize import serialize_embedded_analysis
 from journeygraph.reporting.svg import render_svg
 
@@ -15,18 +17,6 @@ def _mapping_list(report: Mapping[str, object], key: str) -> list[Mapping[str, o
     if not isinstance(value, Sequence):
         return []
     return [item for item in value if isinstance(item, Mapping)]
-
-
-def _value(value: object) -> str:
-    if value is None:
-        return "—"
-    if isinstance(value, float):
-        return f"{value:,.6g}"
-    return str(value)
-
-
-def _cell(value: object) -> str:
-    return escape(_value(value), quote=True)
 
 
 def _path_label(item: Mapping[str, object]) -> str:
@@ -52,55 +42,29 @@ def _mean_score(section: Mapping[str, object]) -> str:
     return f"{mean:.3f}"
 
 
-def _table(headers: Sequence[str], rows: Sequence[Sequence[object]], empty: str) -> str:
-    if not rows:
-        return f'<p class="empty">{escape(empty)}</p>'
-    head = "".join(f'<th scope="col">{escape(header)}</th>' for header in headers)
-    body = "".join(
-        "<tr>" + "".join(f"<td>{_cell(cell)}</td>" for cell in row) + "</tr>" for row in rows
-    )
-    return f'<div class="table-wrap"><table><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table></div>'
-
-
-def _mapping(value: object) -> Mapping[str, object]:
-    return value if isinstance(value, Mapping) else {}
-
-
 def _count(value: object) -> int:
     if isinstance(value, bool) or not isinstance(value, int):
         return 0
     return value
 
 
-def _percent(value: object) -> str:
-    """Format a rate as a whole percent that never rounds a partial rate to 0% or 100%."""
-
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return "—"
-    if 0 < value < 0.01:
-        return "<1%"
-    if 0.99 < value < 1:
-        return ">99%"
-    return f"{value:.0%}"
-
-
 def _interval(value: object) -> str:
-    interval = _mapping(value)
+    interval = as_mapping(value)
     if not interval:
         return "—"
-    return f"{_percent(interval.get('low'))} to {_percent(interval.get('high'))}"
+    return f"{format_percent(interval.get('low'))} to {format_percent(interval.get('high'))}"
 
 
 def _finding_section(report: Mapping[str, object]) -> str:
-    findings = _mapping(report.get("findings"))
-    min_support = _count(_mapping(findings.get("config")).get("min_support"))
+    findings = as_mapping(report.get("findings"))
+    min_support = _count(as_mapping(findings.get("config")).get("min_support"))
     items = _mapping_list(findings, "items")
     rows = [
         (
             item.get("statement", ""),
             str(item.get("kind", "")).replace("_", " "),
             item.get("support", 0),
-            _percent(item.get("baseline")) if item.get("baseline") is not None else "—",
+            format_percent(item.get("baseline")) if item.get("baseline") is not None else "—",
             _interval(item.get("interval")),
             "low" if item.get("support_level") == "low" else "normal",
         )
@@ -111,7 +75,7 @@ def _finding_section(report: Mapping[str, object]) -> str:
         if min_support
         else "No findings are available in this analysis."
     )
-    table = _table(
+    table = render_table(
         ("Observation", "Kind", "Support", "Baseline", "95% interval", "Support level"),
         rows,
         empty,
@@ -130,9 +94,9 @@ _OUTCOME_ORDER = ("success", "failure", "handoff", "dropoff", "unknown")
 def _outcome_counts(value: object) -> Mapping[str, object]:
     """Return outcome counts given either the counts or an object with a ``counts`` field."""
 
-    outcomes = _mapping(value)
+    outcomes = as_mapping(value)
     nested = outcomes.get("counts")
-    return _mapping(nested) if isinstance(nested, Mapping) else outcomes
+    return as_mapping(nested) if isinstance(nested, Mapping) else outcomes
 
 
 def _success_of_known(counts: Mapping[str, object]) -> str:
@@ -140,7 +104,7 @@ def _success_of_known(counts: Mapping[str, object]) -> str:
 
     known = sum(_count(count) for outcome, count in counts.items() if outcome != "unknown")
     success = _count(counts.get("success"))
-    return f"{success} of {known} ({_percent(success / known)})" if known else "—"
+    return f"{success} of {known} ({format_percent(success / known)})" if known else "—"
 
 
 def _outcome_text(counts: Mapping[str, object]) -> str:
@@ -211,7 +175,7 @@ def _pattern_rows(report: Mapping[str, object]) -> list[tuple[object, ...]]:
 
 
 def _filter_note(report: Mapping[str, object]) -> str:
-    filters = _mapping(report.get("filters"))
+    filters = as_mapping(report.get("filters"))
     parts: list[str] = []
     outcomes = filters.get("outcomes")
     if isinstance(outcomes, Sequence) and not isinstance(outcomes, (str, bytes)) and outcomes:
@@ -234,9 +198,9 @@ def _category_rows(nodes: Sequence[Mapping[str, object]]) -> list[tuple[object, 
         nodes, key=lambda node: (-_sort_number(node.get("trace_count", 0)), str(node.get("id")))
     )
     for node in ordered:
-        metrics = _mapping(node.get("metrics"))
-        duration = _mapping(metrics.get("duration_ms"))
-        cost = _mapping(metrics.get("cost_usd"))
+        metrics = as_mapping(node.get("metrics"))
+        duration = as_mapping(metrics.get("duration_ms"))
+        cost = as_mapping(metrics.get("cost_usd"))
         success_text, unknown = _known_success(node)
         events = _count(node.get("event_count"))
         errors = _count(node.get("error_event_count"))
@@ -245,7 +209,7 @@ def _category_rows(nodes: Sequence[Mapping[str, object]]) -> list[tuple[object, 
                 node.get("label", node.get("id", "")),
                 node.get("trace_count", 0),
                 events,
-                f"{errors} ({_percent(errors / events)})" if events else "—",
+                f"{errors} ({format_percent(errors / events)})" if events else "—",
                 duration.get("p50"),
                 duration.get("p95"),
                 cost.get("sum") if _count(cost.get("count")) else None,
@@ -285,7 +249,7 @@ def render_html(report: Mapping[str, object]) -> str:
     metric_values = metrics if isinstance(metrics, Mapping) else {}
 
     cards = "".join(
-        f'<article class="card"><span>{escape(label)}</span><strong>{_cell(value)}</strong></article>'
+        f'<article class="card"><span>{escape(label)}</span><strong>{format_cell(value)}</strong></article>'
         for label, value in (
             ("Traces", total_values.get("traces", 0)),
             ("Events", total_values.get("events", 0)),
@@ -425,20 +389,20 @@ def render_html(report: Mapping[str, object]) -> str:
   <header><h1>JourneyGraph</h1><p>Cross-trace analysis of chronological paths, adjacency transitions, adjacent repetitions, return sequences, error events, and explicit outcomes. Associations shown here are descriptive and do not establish causation.</p>{filter_note}<div class="cards">{cards}</div></header>
   {findings_section}
   <section id="graph"><h2>Aggregate chronological-adjacency graph</h2><p class="note">Categories flow left to right. Edge width represents observed chronological adjacency; category color shows the error-event rate and edge color shows success among traces with a known outcome. For OTLP spans, adjacency does not establish parent-aware control flow.</p><div class="graph">{svg}</div></section>
-  <section id="categories"><h2>Operation categories</h2>{_table(("Category", "Traces", "Events", "Error events", "P50 ms", "P95 ms", "Cost", "Success of known outcomes", "Unknown outcomes"), category_rows, "No operation categories available.")}</section>
-  <section id="variants"><h2>Path variants</h2><p class="note">Traces are grouped after collapsing consecutive repeated blocks of up to four categories; <code>X+</code> and <code>(X → Y)+</code> mark repetition. Each variant lists the exact paths it merges in analysis.json.</p>{_table(("Variant", "Traces", "Exact paths", "Success of known outcomes", "Unknown outcomes"), variant_rows, "No path variants available.")}</section>
-  <section id="sequences"><h2>Recurring sequences</h2><p class="note">Contiguous sequences of two or three categories (after merging adjacent repetitions) that appear in at least the minimum-support number of traces.</p>{_table(("Sequence", "Traces", "Success of known outcomes", "Unknown outcomes"), pattern_rows, "No sequence met the minimum support.")}</section>
-  <section id="paths"><h2>Chronological paths</h2>{_table(("Path", "Traces", "Success of known outcomes", "Outcomes"), path_rows, "No paths available.")}</section>
-  <section id="transitions"><h2>Chronological adjacency transitions</h2>{_table(("From", "To", "Weight", "Traces"), transition_rows, "No transitions available.")}</section>
+  <section id="categories"><h2>Operation categories</h2>{render_table(("Category", "Traces", "Events", "Error events", "P50 ms", "P95 ms", "Cost", "Success of known outcomes", "Unknown outcomes"), category_rows, "No operation categories available.")}</section>
+  <section id="variants"><h2>Path variants</h2><p class="note">Traces are grouped after collapsing consecutive repeated blocks of up to four categories; <code>X+</code> and <code>(X → Y)+</code> mark repetition. Each variant lists the exact paths it merges in analysis.json.</p>{render_table(("Variant", "Traces", "Exact paths", "Success of known outcomes", "Unknown outcomes"), variant_rows, "No path variants available.")}</section>
+  <section id="sequences"><h2>Recurring sequences</h2><p class="note">Contiguous sequences of two or three categories (after merging adjacent repetitions) that appear in at least the minimum-support number of traces.</p>{render_table(("Sequence", "Traces", "Success of known outcomes", "Unknown outcomes"), pattern_rows, "No sequence met the minimum support.")}</section>
+  <section id="paths"><h2>Chronological paths</h2>{render_table(("Path", "Traces", "Success of known outcomes", "Outcomes"), path_rows, "No paths available.")}</section>
+  <section id="transitions"><h2>Chronological adjacency transitions</h2>{render_table(("From", "To", "Weight", "Traces"), transition_rows, "No transitions available.")}</section>
   <div class="grid">
-    <section id="retries"><h2>Adjacent repetitions</h2>{_table(("Category", "Occurrences", "Traces"), retry_rows, "No adjacent repetitions detected.")}</section>
-    <section id="loops"><h2>Return sequences</h2>{_table(("Return sequence", "Occurrences", "Traces"), loop_rows, "No return sequences detected.")}</section>
-    <section id="failures"><h2>Error and explicit-failure points</h2>{_table(("Category", "Error events", "Terminal failures", "Traces"), point_rows, "No error or explicit-failure points detected.")}</section>
-    <section id="dropoffs"><h2>Drop-off points</h2>{_table(("Category", "Traces"), dropoff_rows, "No drop-off points detected.")}</section>
+    <section id="retries"><h2>Adjacent repetitions</h2>{render_table(("Category", "Occurrences", "Traces"), retry_rows, "No adjacent repetitions detected.")}</section>
+    <section id="loops"><h2>Return sequences</h2>{render_table(("Return sequence", "Occurrences", "Traces"), loop_rows, "No return sequences detected.")}</section>
+    <section id="failures"><h2>Error and explicit-failure points</h2>{render_table(("Category", "Error events", "Terminal failures", "Traces"), point_rows, "No error or explicit-failure points detected.")}</section>
+    <section id="dropoffs"><h2>Drop-off points</h2>{render_table(("Category", "Traces"), dropoff_rows, "No drop-off points detected.")}</section>
   </div>
-  <section id="cohorts"><h2>Cohorts</h2>{_table(("Value", "Traces", "Success of known outcomes", "Mean score", "Outcomes"), cohort_rows, "No retained cohort values available.")}</section>
-  <section id="metrics"><h2>Metrics</h2>{_table(("Metric", "Present", "Missing", "Total", "Mean", "P95"), metric_rows, "No metric summaries available.")}</section>
-  <section id="quality"><h2>Data-quality and privacy warnings</h2>{_table(("Code", "Location", "Observation", "Correction"), warning_rows, "No warnings.")}</section>
+  <section id="cohorts"><h2>Cohorts</h2>{render_table(("Value", "Traces", "Success of known outcomes", "Mean score", "Outcomes"), cohort_rows, "No retained cohort values available.")}</section>
+  <section id="metrics"><h2>Metrics</h2>{render_table(("Metric", "Present", "Missing", "Total", "Mean", "P95"), metric_rows, "No metric summaries available.")}</section>
+  <section id="quality"><h2>Data-quality and privacy warnings</h2>{render_table(("Code", "Location", "Observation", "Correction"), warning_rows, "No warnings.")}</section>
   <section id="privacy"><h2>Privacy and sharing</h2><p>JourneyGraph excludes unknown and sensitive metadata by policy, but retained labels, identifiers, timestamps, cohorts, and rare paths may still be sensitive. Inspect this local file before sharing it. Redaction is not anonymization.</p></section>
   <script type="application/json" id="journeygraph-data">{embedded}</script>
   <footer>Generated locally by JourneyGraph {escape(str(report.get("tool_version", "0.1.0")))}. No trace data was transmitted.</footer>

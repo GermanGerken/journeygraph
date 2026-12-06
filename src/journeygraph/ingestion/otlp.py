@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import cast
 
 from journeygraph.domain.models import SourceRecord
-from journeygraph.exceptions import FormatError
+from journeygraph.ingestion._errors import format_error
 
 _TRACE_ID = re.compile(r"^[0-9A-Fa-f]{32}$")
 _SPAN_ID = re.compile(r"^[0-9A-Fa-f]{16}$")
@@ -51,13 +51,9 @@ _GENAI_OPERATION_TYPES = {
 }
 
 
-def _format_error(code: str, location: str, message: str, hint: str) -> FormatError:
-    return FormatError(f"[{code}] {location}: {message}. Fix: {hint}")
-
-
 def _as_object(value: object, location: str) -> Mapping[str, object]:
     if not isinstance(value, Mapping):
-        raise _format_error(
+        raise format_error(
             "invalid_otlp_shape",
             location,
             "expected a JSON object",
@@ -68,7 +64,7 @@ def _as_object(value: object, location: str) -> Mapping[str, object]:
 
 def _as_list(value: object, location: str) -> Sequence[object]:
     if not isinstance(value, list):
-        raise _format_error(
+        raise format_error(
             "invalid_otlp_shape",
             location,
             "expected a JSON array",
@@ -93,7 +89,7 @@ def _decode_any_value(value: object, location: str) -> object:
         if key in wrapped
     ]
     if len(present) != 1:
-        raise _format_error(
+        raise format_error(
             "invalid_otlp_attribute",
             location,
             "AnyValue must contain exactly one recognized value field",
@@ -103,7 +99,7 @@ def _decode_any_value(value: object, location: str) -> object:
     decoded = wrapped[key]
     if key == "intValue":
         if isinstance(decoded, bool) or not isinstance(decoded, (str, int)):
-            raise _format_error(
+            raise format_error(
                 "invalid_otlp_attribute",
                 location,
                 "intValue is not a decimal string or integer",
@@ -112,7 +108,7 @@ def _decode_any_value(value: object, location: str) -> object:
         try:
             return int(decoded)
         except ValueError as error:
-            raise _format_error(
+            raise format_error(
                 "invalid_otlp_attribute",
                 location,
                 "intValue is malformed",
@@ -120,7 +116,7 @@ def _decode_any_value(value: object, location: str) -> object:
             ) from error
     if key == "doubleValue":
         if isinstance(decoded, bool) or not isinstance(decoded, (int, float)):
-            raise _format_error(
+            raise format_error(
                 "invalid_otlp_attribute",
                 location,
                 "doubleValue is not numeric",
@@ -128,14 +124,14 @@ def _decode_any_value(value: object, location: str) -> object:
             )
         return decoded
     if key == "stringValue" and not isinstance(decoded, str):
-        raise _format_error(
+        raise format_error(
             "invalid_otlp_attribute",
             location,
             "stringValue is not a string",
             "encode a JSON string",
         )
     if key == "boolValue" and not isinstance(decoded, bool):
-        raise _format_error(
+        raise format_error(
             "invalid_otlp_attribute", location, "boolValue is not a boolean", "encode true or false"
         )
     if key in {"arrayValue", "kvlistValue", "bytesValue"}:
@@ -152,14 +148,14 @@ def _attributes(value: object, location: str) -> dict[str, object]:
         attribute = _as_object(raw_attribute, attribute_location)
         key = attribute.get("key")
         if not isinstance(key, str) or not key:
-            raise _format_error(
+            raise format_error(
                 "invalid_otlp_attribute",
                 f"{attribute_location}.key",
                 "attribute key is missing or invalid",
                 "provide a non-empty string key",
             )
         if key in decoded:
-            raise _format_error(
+            raise format_error(
                 "duplicate_otlp_attribute",
                 attribute_location,
                 "attribute keys must be unique within one entity",
@@ -176,7 +172,7 @@ def _identifier(value: object, *, location: str, trace: bool, optional: bool = F
     expected = "32" if trace else "16"
     if not isinstance(value, str) or pattern.fullmatch(value) is None or set(value) == {"0"}:
         kind = "traceId" if trace else "spanId"
-        raise _format_error(
+        raise format_error(
             "invalid_otlp_id",
             location,
             f"{kind} must be non-zero {expected}-character hexadecimal",
@@ -187,7 +183,7 @@ def _identifier(value: object, *, location: str, trace: bool, optional: bool = F
 
 def _integer(value: object, location: str) -> int:
     if isinstance(value, bool) or not isinstance(value, (str, int)):
-        raise _format_error(
+        raise format_error(
             "invalid_otlp_integer",
             location,
             "expected a decimal integer string or JSON integer",
@@ -196,14 +192,14 @@ def _integer(value: object, location: str) -> int:
     try:
         return int(value)
     except ValueError as error:
-        raise _format_error(
+        raise format_error(
             "invalid_otlp_integer", location, "integer value is malformed", "use base-10 digits"
         ) from error
 
 
 def _timestamp(nanoseconds: int, location: str) -> str:
     if nanoseconds < 0:
-        raise _format_error(
+        raise format_error(
             "invalid_otlp_timestamp",
             location,
             "timestamp cannot be negative",
@@ -213,7 +209,7 @@ def _timestamp(nanoseconds: int, location: str) -> str:
     try:
         base = datetime.fromtimestamp(seconds, tz=UTC)
     except (OverflowError, OSError, ValueError) as error:
-        raise _format_error(
+        raise format_error(
             "invalid_otlp_timestamp",
             location,
             "timestamp is outside the supported datetime range",
@@ -258,7 +254,7 @@ def _record_from_span(
     )
     name = span.get("name")
     if not isinstance(name, str) or not name.strip():
-        raise _format_error(
+        raise format_error(
             "invalid_otlp_span",
             f"{location}.name",
             "span name is missing",
@@ -266,7 +262,7 @@ def _record_from_span(
         )
     kind = span.get("kind", 0)
     if isinstance(kind, bool) or not isinstance(kind, int) or kind not in _KIND_NAMES:
-        raise _format_error(
+        raise format_error(
             "invalid_otlp_span_kind",
             f"{location}.kind",
             "span kind must be an integer from 0 through 5",
@@ -275,7 +271,7 @@ def _record_from_span(
     start_ns = _integer(span.get("startTimeUnixNano"), f"{location}.startTimeUnixNano")
     end_ns = _integer(span.get("endTimeUnixNano"), f"{location}.endTimeUnixNano")
     if end_ns < start_ns:
-        raise _format_error(
+        raise format_error(
             "invalid_otlp_duration",
             location,
             "endTimeUnixNano precedes startTimeUnixNano",
@@ -322,7 +318,7 @@ def _record_from_span(
         or not isinstance(status_code, int)
         or status_code not in _STATUS_NAMES
     ):
-        raise _format_error(
+        raise format_error(
             "invalid_otlp_status",
             f"{location}.status.code",
             "status code must be integer 0, 1, or 2",
@@ -380,7 +376,7 @@ def _record_from_span(
     return SourceRecord(data, location, sequence, timestamp_ns=start_ns)
 
 
-def _request_records(payload: object, prefix: str, records: list[SourceRecord]) -> None:
+def request_records(payload: object, prefix: str, records: list[SourceRecord]) -> None:
     """Append the spans of one ExportTraceServiceRequest object to ``records``."""
 
     root = _as_object(payload, prefix or "root")
@@ -412,21 +408,21 @@ def read_otlp_json(path: Path) -> tuple[SourceRecord, ...]:
     try:
         payload = json.loads(path.read_text(encoding="utf-8-sig"))
     except json.JSONDecodeError as error:
-        raise _format_error(
+        raise format_error(
             "malformed_otlp_json",
             f"line {error.lineno}, column {error.colno}",
             "file is not valid JSON",
             "provide one uncompressed OTLP/HTTP JSON trace request body",
         ) from error
     except ValueError as error:
-        raise _format_error(
+        raise format_error(
             "invalid_otlp_json_value",
             "root",
             "JSON value exceeds decoder limits",
             "use official bounded OTLP JSON scalar encodings",
         ) from error
     records: list[SourceRecord] = []
-    _request_records(payload, "", records)
+    request_records(payload, "", records)
     return tuple(records)
 
 
@@ -442,23 +438,23 @@ def read_otlp_jsonl(path: Path) -> tuple[SourceRecord, ...]:
             try:
                 payload = json.loads(line)
             except json.JSONDecodeError as error:
-                raise _format_error(
+                raise format_error(
                     "malformed_otlp_jsonl",
                     f"line {line_number}, column {error.colno}",
                     "line is not valid JSON",
                     "provide Collector file-exporter output with one JSON request per line",
                 ) from error
             except ValueError as error:
-                raise _format_error(
+                raise format_error(
                     "invalid_otlp_json_value",
                     f"line {line_number}",
                     "JSON value exceeds decoder limits",
                     "use official bounded OTLP JSON scalar encodings",
                 ) from error
-            _request_records(payload, f"line {line_number}", records)
+            request_records(payload, f"line {line_number}", records)
             requests += 1
     if requests == 0:
-        raise _format_error(
+        raise format_error(
             "empty_otlp_jsonl",
             "file",
             "no OTLP request lines were found",

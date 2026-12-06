@@ -10,6 +10,8 @@ from __future__ import annotations
 import math
 from collections.abc import Callable, Mapping, Sequence
 
+from ._payload import as_items, as_mapping
+
 DEFAULT_MIN_SUPPORT = 3
 MAX_FINDINGS = 10
 LOW_SUPPORT_THRESHOLD = 10
@@ -69,16 +71,6 @@ def wilson_interval(successes: int, total: int) -> dict[str, object] | None:
         return None
     low, high = wilson_bounds(successes, total)
     return {"method": "wilson", "level": WILSON_LEVEL, "low": _round(low), "high": _round(high)}
-
-
-def _mapping(value: object) -> Mapping[str, object]:
-    return value if isinstance(value, Mapping) else {}
-
-
-def _items(value: object) -> list[Mapping[str, object]]:
-    if not isinstance(value, Sequence) or isinstance(value, (str, bytes)):
-        return []
-    return [item for item in value if isinstance(item, Mapping)]
 
 
 def _int(value: object) -> int:
@@ -172,8 +164,10 @@ def _association(
     subject: str,
     pattern: Mapping[str, object] | None = None,
 ) -> Finding | None:
-    total_success, total_known, _ = _known(_mapping(_mapping(report.get("outcomes")).get("counts")))
-    counts = _mapping(_mapping(item.get("trace_outcomes")).get("counts"))
+    total_success, total_known, _ = _known(
+        as_mapping(as_mapping(report.get("outcomes")).get("counts"))
+    )
+    counts = as_mapping(as_mapping(item.get("trace_outcomes")).get("counts"))
     success, known, unknown = _known(counts)
     other_known = total_known - known
     other_success = total_success - success
@@ -234,7 +228,7 @@ def _sequence_associations(
     }
     findings: list[Finding] = []
     node_ids_by_pattern: dict[str, tuple[str, ...]] = {}
-    for pattern in _items(report.get("sequence_patterns")):
+    for pattern in as_items(report.get("sequence_patterns")):
         labels = " → ".join(str(label) for label in _labels(pattern))
         finding = _association(
             "sequence_association",
@@ -247,7 +241,7 @@ def _sequence_associations(
         if finding is None:
             continue
         key_support = (_int(finding["support"]), _int(finding["baseline_support"]))
-        node_ids = _labels(_mapping({"labels": pattern.get("node_ids")}))
+        node_ids = _labels(as_mapping({"labels": pattern.get("node_ids")}))
         if any((str(node_id), *key_support) in explained for node_id in node_ids):
             continue
         node_ids_by_pattern[str(finding["pattern_id"])] = tuple(str(item) for item in node_ids)
@@ -333,7 +327,7 @@ def _error_hotspots(
 
 
 def _metric(node: Mapping[str, object], name: str) -> Mapping[str, object]:
-    return _mapping(_mapping(node.get("metrics")).get(name))
+    return as_mapping(as_mapping(node.get("metrics")).get(name))
 
 
 def _concentrations(
@@ -381,9 +375,9 @@ def _retry_prevalence(
     nodes_by_id: Mapping[str, Mapping[str, object]],
     min_support: int,
 ) -> list[Finding]:
-    total_traces = _int(_mapping(report.get("totals")).get("traces"))
+    total_traces = _int(as_mapping(report.get("totals")).get("traces"))
     findings: list[Finding] = []
-    for retry in _items(report.get("retries")):
+    for retry in as_items(report.get("retries")):
         node = nodes_by_id.get(str(retry.get("node_id", "")))
         traces = _int(retry.get("trace_count"))
         if node is None or traces < min_support:
@@ -412,7 +406,7 @@ def _retry_prevalence(
 
 
 def _is_otlp(report: Mapping[str, object]) -> bool:
-    return any(warning.get("code") == _OTLP_WARNING for warning in _items(report.get("warnings")))
+    return any(warning.get("code") == _OTLP_WARNING for warning in as_items(report.get("warnings")))
 
 
 def _rank_key(finding: Finding) -> tuple[int, float, int, str]:
@@ -432,7 +426,7 @@ def build_findings(
     if isinstance(min_support, bool) or not isinstance(min_support, int) or min_support < 1:
         raise ValueError("min_support must be a positive integer")
 
-    nodes = _items(report.get("nodes"))
+    nodes = as_items(report.get("nodes"))
     nodes_by_id = {str(node.get("id", "")): node for node in nodes}
     otlp = _is_otlp(report)
 

@@ -11,6 +11,7 @@ import math
 import statistics
 from collections.abc import Callable, Mapping, Sequence
 
+from ._payload import as_int, as_items, as_mapping
 from .findings import DEFAULT_MIN_SUPPORT, wilson_bounds
 
 DIFF_SCHEMA_VERSION = "1.3"
@@ -41,22 +42,6 @@ Payload = Mapping[str, object]
 
 def _round(value: float | None) -> float | None:
     return None if value is None else round(value, _PRECISION)
-
-
-def _mapping(value: object) -> Mapping[str, object]:
-    return value if isinstance(value, Mapping) else {}
-
-
-def _items(value: object) -> list[Mapping[str, object]]:
-    if not isinstance(value, Sequence) or isinstance(value, (str, bytes)):
-        return []
-    return [item for item in value if isinstance(item, Mapping)]
-
-
-def _int(value: object) -> int:
-    if isinstance(value, bool) or not isinstance(value, int):
-        return 0
-    return value
 
 
 def _number(value: object) -> float | None:
@@ -94,12 +79,12 @@ def _signed_points(value: float) -> str:
 
 
 def _traces(report: Payload) -> int:
-    return _int(_mapping(report.get("totals")).get("traces"))
+    return as_int(as_mapping(report.get("totals")).get("traces"))
 
 
 def _known(counts: Mapping[str, object]) -> tuple[int, int]:
-    known = sum(_int(count) for outcome, count in counts.items() if outcome != "unknown")
-    return _int(counts.get("success")), known
+    known = sum(as_int(count) for outcome, count in counts.items() if outcome != "unknown")
+    return as_int(counts.get("success")), known
 
 
 def newcombe_interval(
@@ -251,7 +236,7 @@ def _cohort_score_differences(cohorts: Mapping[str, object]) -> list[float]:
 
     return [
         delta
-        for item in _items(cohorts.get("items"))
+        for item in as_items(cohorts.get("items"))
         if item.get("status") == "common"
         and item.get("value") is not None
         and (delta := _number(item.get("mean_score_delta"))) is not None
@@ -259,13 +244,13 @@ def _cohort_score_differences(cohorts: Mapping[str, object]) -> list[float]:
 
 
 def _outcomes(baseline: Payload, candidate: Payload) -> dict[str, object]:
-    base_counts = _mapping(_mapping(baseline.get("outcomes")).get("counts"))
-    cand_counts = _mapping(_mapping(candidate.get("outcomes")).get("counts"))
+    base_counts = as_mapping(as_mapping(baseline.get("outcomes")).get("counts"))
+    cand_counts = as_mapping(as_mapping(candidate.get("outcomes")).get("counts"))
     base_traces, cand_traces = _traces(baseline), _traces(candidate)
     rates = {}
     for outcome in sorted(set(base_counts) | set(cand_counts)):
-        base_rate = _ratio(_int(base_counts.get(outcome)), base_traces)
-        cand_rate = _ratio(_int(cand_counts.get(outcome)), cand_traces)
+        base_rate = _ratio(as_int(base_counts.get(outcome)), base_traces)
+        cand_rate = _ratio(as_int(cand_counts.get(outcome)), cand_traces)
         rates[outcome] = {
             "baseline": base_rate,
             "candidate": cand_rate,
@@ -299,22 +284,22 @@ def _status(baseline: object, candidate: object) -> str:
 def _category_side(node: Mapping[str, object] | None, traces: int) -> dict[str, object] | None:
     if node is None:
         return None
-    events = _int(node.get("event_count"))
-    success, known = _known(_mapping(_mapping(node.get("trace_outcomes")).get("counts")))
-    duration = _mapping(_mapping(node.get("metrics")).get("duration_ms"))
+    events = as_int(node.get("event_count"))
+    success, known = _known(as_mapping(as_mapping(node.get("trace_outcomes")).get("counts")))
+    duration = as_mapping(as_mapping(node.get("metrics")).get("duration_ms"))
     return {
-        "trace_count": _int(node.get("trace_count")),
-        "trace_share": _ratio(_int(node.get("trace_count")), traces),
+        "trace_count": as_int(node.get("trace_count")),
+        "trace_share": _ratio(as_int(node.get("trace_count")), traces),
         "event_count": events,
-        "error_rate": _ratio(_int(node.get("error_event_count")), events),
+        "error_rate": _ratio(as_int(node.get("error_event_count")), events),
         "p95_duration_ms": _number(duration.get("p95")),
         "known_success_rate": _ratio(success, known),
     }
 
 
 def _categories(baseline: Payload, candidate: Payload) -> list[dict[str, object]]:
-    base = {str(node.get("id")): node for node in _items(baseline.get("nodes"))}
-    cand = {str(node.get("id")): node for node in _items(candidate.get("nodes"))}
+    base = {str(node.get("id")): node for node in as_items(baseline.get("nodes"))}
+    cand = {str(node.get("id")): node for node in as_items(candidate.get("nodes"))}
     result: list[dict[str, object]] = []
     for node_id in sorted(set(base) | set(cand)):
         base_side = _category_side(base.get(node_id), _traces(baseline))
@@ -346,8 +331,8 @@ def _shares(
 ) -> dict[str, tuple[Mapping[str, object], float | None]]:
     traces = _traces(report)
     return {
-        key(item): (item, _ratio(_int(item.get("trace_count")), traces))
-        for item in _items(report.get(section))
+        key(item): (item, _ratio(as_int(item.get("trace_count")), traces))
+        for item in as_items(report.get(section))
     }
 
 
@@ -371,8 +356,8 @@ def _share_rows(
                 identity: item_key,
                 **describe(reference),
                 "status": _status(base_item, cand_item),
-                "baseline_trace_count": _int((base_item or {}).get("trace_count")),
-                "candidate_trace_count": _int((cand_item or {}).get("trace_count")),
+                "baseline_trace_count": as_int((base_item or {}).get("trace_count")),
+                "candidate_trace_count": as_int((cand_item or {}).get("trace_count")),
                 "baseline_share": base_share if base_item is not None else 0.0,
                 "candidate_share": cand_share if cand_item is not None else 0.0,
                 "share_delta": _round((cand_share or 0.0) - (base_share or 0.0)),
@@ -395,7 +380,7 @@ def _transition_description(item: Mapping[str, object]) -> dict[str, object]:
 
 def _variant_description(item: Mapping[str, object]) -> dict[str, object]:
     parts: list[str] = []
-    for step in _items(item.get("steps")):
+    for step in as_items(item.get("steps")):
         labels = [str(label) for label in step.get("labels", [])]  # type: ignore[attr-defined]
         text = " → ".join(labels)
         if step.get("repeated") is True:
@@ -405,13 +390,13 @@ def _variant_description(item: Mapping[str, object]) -> dict[str, object]:
 
 
 def _metric_side(report: Payload) -> dict[str, float | int | None]:
-    metrics = _mapping(report.get("metrics"))
+    metrics = as_mapping(report.get("metrics"))
     traces = _traces(report)
-    cost = _mapping(metrics.get("cost_usd"))
-    tokens = _mapping(metrics.get("total_tokens"))
-    duration = _mapping(metrics.get("duration_ms"))
-    cost_present = _int(cost.get("count"))
-    token_present = _int(tokens.get("count"))
+    cost = as_mapping(metrics.get("cost_usd"))
+    tokens = as_mapping(metrics.get("total_tokens"))
+    duration = as_mapping(metrics.get("duration_ms"))
+    cost_present = as_int(cost.get("count"))
+    token_present = as_int(tokens.get("count"))
     return {
         "mean_cost_per_trace": _ratio(_number(cost.get("sum")) or 0.0, traces)
         if cost_present
@@ -421,11 +406,11 @@ def _metric_side(report: Payload) -> dict[str, float | int | None]:
         else None,
         "duration_p50_ms": _number(duration.get("p50")),
         "duration_p95_ms": _number(duration.get("p95")),
-        "mean_score": _number(_mapping(report.get("scores")).get("mean")),
-        "score_std": _number(_mapping(report.get("scores")).get("std")),
+        "mean_score": _number(as_mapping(report.get("scores")).get("mean")),
+        "score_std": _number(as_mapping(report.get("scores")).get("std")),
         "cost_present": cost_present,
-        "duration_present": _int(duration.get("count")),
-        "score_present": _int(_mapping(report.get("scores")).get("count")),
+        "duration_present": as_int(duration.get("count")),
+        "score_present": as_int(as_mapping(report.get("scores")).get("count")),
     }
 
 
@@ -450,8 +435,8 @@ def _metrics(
         }
         if name == "mean_score":
             entry["interval"] = welch_interval(
-                (base_value, _number(base["score_std"]), _int(base["score_present"])),
-                (cand_value, _number(cand["score_std"]), _int(cand["score_present"])),
+                (base_value, _number(base["score_std"]), as_int(base["score_present"])),
+                (cand_value, _number(cand["score_std"]), as_int(cand["score_present"])),
             )
             entry["paired_interval"] = paired_interval(_cohort_score_differences(cohorts))
         result[name] = entry
@@ -473,27 +458,27 @@ def _metrics(
 def _cohort_side(item: Mapping[str, object] | None) -> dict[str, object] | None:
     if item is None:
         return None
-    traces = _int(item.get("trace_count"))
-    success, known = _known(_mapping(item.get("outcomes")))
-    metrics = _mapping(item.get("metrics"))
-    cost = _mapping(metrics.get("cost_usd"))
-    tokens = _mapping(metrics.get("total_tokens"))
-    cost_present = _int(cost.get("count"))
+    traces = as_int(item.get("trace_count"))
+    success, known = _known(as_mapping(item.get("outcomes")))
+    metrics = as_mapping(item.get("metrics"))
+    cost = as_mapping(metrics.get("cost_usd"))
+    tokens = as_mapping(metrics.get("total_tokens"))
+    cost_present = as_int(cost.get("count"))
     return {
         "trace_count": traces,
         "known_outcomes": known,
         "known_success_rate": _ratio(success, known),
-        "mean_events_per_trace": _ratio(_int(item.get("event_count")), traces),
+        "mean_events_per_trace": _ratio(as_int(item.get("event_count")), traces),
         "mean_cost_per_trace": _ratio(_number(cost.get("sum")) or 0.0, traces)
         if cost_present
         else None,
         "mean_total_tokens_per_trace": _ratio(_number(tokens.get("sum")) or 0.0, traces)
-        if _int(tokens.get("count"))
+        if as_int(tokens.get("count"))
         else None,
         "cost_present": cost_present,
-        "mean_score": _number(_mapping(item.get("scores")).get("mean")),
-        "score_std": _number(_mapping(item.get("scores")).get("std")),
-        "score_present": _int(_mapping(item.get("scores")).get("count")),
+        "mean_score": _number(as_mapping(item.get("scores")).get("mean")),
+        "score_std": _number(as_mapping(item.get("scores")).get("std")),
+        "score_present": as_int(as_mapping(item.get("scores")).get("count")),
     }
 
 
@@ -501,11 +486,11 @@ def _cohorts(baseline: Payload, candidate: Payload) -> dict[str, object]:
     """Compare per-cohort outcomes, steps, tokens, and cost (for example, per task)."""
 
     base_section, cand_section = (
-        _mapping(baseline.get("cohorts")),
-        _mapping(candidate.get("cohorts")),
+        as_mapping(baseline.get("cohorts")),
+        as_mapping(candidate.get("cohorts")),
     )
-    base = {str(item.get("cohort_id")): item for item in _items(base_section.get("items"))}
-    cand = {str(item.get("cohort_id")): item for item in _items(cand_section.get("items"))}
+    base = {str(item.get("cohort_id")): item for item in as_items(base_section.get("items"))}
+    cand = {str(item.get("cohort_id")): item for item in as_items(cand_section.get("items"))}
     rows: list[dict[str, object]] = []
     for cohort_id in sorted(set(base) | set(cand)):
         base_side, cand_side = _cohort_side(base.get(cohort_id)), _cohort_side(cand.get(cohort_id))
@@ -530,12 +515,12 @@ def _cohorts(baseline: Payload, candidate: Payload) -> dict[str, object]:
                     (
                         _number(before.get("mean_score")),
                         _number(before.get("score_std")),
-                        _int(before.get("score_present")),
+                        as_int(before.get("score_present")),
                     ),
                     (
                         _number(after.get("mean_score")),
                         _number(after.get("score_std")),
-                        _int(after.get("score_present")),
+                        as_int(after.get("score_present")),
                     ),
                 ),
                 "mean_events_per_trace_delta": _delta(
@@ -560,7 +545,7 @@ def _cohort_changes(diff: Mapping[str, object], min_support: int) -> list[dict[s
     # named cohort is (nearly) the whole sample, which the global changes already describe.
     named = [
         cohort
-        for cohort in _items(_mapping(diff.get("cohorts")).get("items"))
+        for cohort in as_items(as_mapping(diff.get("cohorts")).get("items"))
         if cohort.get("value") is not None
     ]
     if len(named) < 2:
@@ -570,12 +555,12 @@ def _cohort_changes(diff: Mapping[str, object], min_support: int) -> list[dict[s
         if cohort.get("status") != "common":
             continue
         name = _cohort_name(cohort)
-        base, cand = _mapping(cohort.get("baseline")), _mapping(cohort.get("candidate"))
+        base, cand = as_mapping(cohort.get("baseline")), as_mapping(cohort.get("candidate"))
         delta = _number(cohort.get("known_success_rate_delta"))
         if (
             delta is not None
             and abs(delta) >= SUCCESS_RATE_THRESHOLD
-            and min(_int(base.get("known_outcomes")), _int(cand.get("known_outcomes")))
+            and min(as_int(base.get("known_outcomes")), as_int(cand.get("known_outcomes")))
             >= min_support
         ):
             changes.append(
@@ -594,7 +579,8 @@ def _cohort_changes(diff: Mapping[str, object], min_support: int) -> list[dict[s
         if (
             score_delta is not None
             and abs(score_delta) >= SCORE_THRESHOLD
-            and min(_int(base.get("score_present")), _int(cand.get("score_present"))) >= min_support
+            and min(as_int(base.get("score_present")), as_int(cand.get("score_present")))
+            >= min_support
         ):
             changes.append(
                 _change(
@@ -611,7 +597,7 @@ def _cohort_changes(diff: Mapping[str, object], min_support: int) -> list[dict[s
         if (
             relative is not None
             and abs(relative) >= RELATIVE_THRESHOLD
-            and min(_int(base.get("trace_count")), _int(cand.get("trace_count"))) >= min_support
+            and min(as_int(base.get("trace_count")), as_int(cand.get("trace_count"))) >= min_support
         ):
             changes.append(
                 _change(
@@ -641,13 +627,13 @@ def _change(
 
 def _changes(diff: Mapping[str, object], min_support: int) -> list[dict[str, object]]:
     changes: list[dict[str, object]] = []
-    success = _mapping(_mapping(diff.get("outcomes")).get("known_success"))
+    success = as_mapping(as_mapping(diff.get("outcomes")).get("known_success"))
     delta = _number(success.get("delta"))
     if (
         delta is not None
         and abs(delta) >= SUCCESS_RATE_THRESHOLD
-        and _int(success.get("baseline_known")) >= min_support
-        and _int(success.get("candidate_known")) >= min_support
+        and as_int(success.get("baseline_known")) >= min_support
+        and as_int(success.get("candidate_known")) >= min_support
     ):
         changes.append(
             _change(
@@ -661,16 +647,16 @@ def _changes(diff: Mapping[str, object], min_support: int) -> list[dict[str, obj
             )
         )
 
-    metrics = _mapping(diff.get("metrics"))
-    present = _mapping(metrics.get("present_counts"))
-    score = _mapping(metrics.get("mean_score"))
+    metrics = as_mapping(diff.get("metrics"))
+    present = as_mapping(metrics.get("present_counts"))
+    score = as_mapping(metrics.get("mean_score"))
     score_delta = _number(score.get("delta"))
     if (
         score_delta is not None
         and abs(score_delta) >= SCORE_THRESHOLD
         and min(
-            _int(_mapping(present.get("baseline")).get("score")),
-            _int(_mapping(present.get("candidate")).get("score")),
+            as_int(as_mapping(present.get("baseline")).get("score")),
+            as_int(as_mapping(present.get("candidate")).get("score")),
         )
         >= min_support
     ):
@@ -685,11 +671,11 @@ def _changes(diff: Mapping[str, object], min_support: int) -> list[dict[str, obj
             )
         )
 
-    for category in _items(diff.get("categories")):
+    for category in as_items(diff.get("categories")):
         node_id, label = str(category["node_id"]), str(category["label"])
         status = category["status"]
-        base, cand = _mapping(category.get("baseline")), _mapping(category.get("candidate"))
-        if status == "added" and _int(cand.get("trace_count")) >= min_support:
+        base, cand = as_mapping(category.get("baseline")), as_mapping(category.get("candidate"))
+        if status == "added" and as_int(cand.get("trace_count")) >= min_support:
             share = _number(cand.get("trace_share")) or 0.0
             changes.append(
                 _change(
@@ -698,10 +684,10 @@ def _changes(diff: Mapping[str, object], min_support: int) -> list[dict[str, obj
                     label,
                     share,
                     f"{label} is new: it appears in {_percent(share)} of candidate traces "
-                    f"({_int(cand.get('trace_count'))}).",
+                    f"({as_int(cand.get('trace_count'))}).",
                 )
             )
-        elif status == "removed" and _int(base.get("trace_count")) >= min_support:
+        elif status == "removed" and as_int(base.get("trace_count")) >= min_support:
             share = _number(base.get("trace_share")) or 0.0
             changes.append(
                 _change(
@@ -710,7 +696,7 @@ def _changes(diff: Mapping[str, object], min_support: int) -> list[dict[str, obj
                     label,
                     share,
                     f"{label} no longer appears; it was in {_percent(share)} of baseline traces "
-                    f"({_int(base.get('trace_count'))}).",
+                    f"({as_int(base.get('trace_count'))}).",
                 )
             )
         elif status == "common":
@@ -718,7 +704,8 @@ def _changes(diff: Mapping[str, object], min_support: int) -> list[dict[str, obj
             if (
                 share_delta is not None
                 and abs(share_delta) >= SHARE_THRESHOLD
-                and max(_int(base.get("trace_count")), _int(cand.get("trace_count"))) >= min_support
+                and max(as_int(base.get("trace_count")), as_int(cand.get("trace_count")))
+                >= min_support
             ):
                 changes.append(
                     _change(
@@ -735,7 +722,8 @@ def _changes(diff: Mapping[str, object], min_support: int) -> list[dict[str, obj
             if (
                 error_delta is not None
                 and abs(error_delta) >= ERROR_RATE_THRESHOLD
-                and min(_int(base.get("event_count")), _int(cand.get("event_count"))) >= min_support
+                and min(as_int(base.get("event_count")), as_int(cand.get("event_count")))
+                >= min_support
             ):
                 changes.append(
                     _change(
@@ -750,10 +738,11 @@ def _changes(diff: Mapping[str, object], min_support: int) -> list[dict[str, obj
                     )
                 )
 
-    for variant in _items(diff.get("variants")):
+    for variant in as_items(diff.get("variants")):
         share_delta = _number(variant.get("share_delta")) or 0.0
         support = max(
-            _int(variant.get("baseline_trace_count")), _int(variant.get("candidate_trace_count"))
+            as_int(variant.get("baseline_trace_count")),
+            as_int(variant.get("candidate_trace_count")),
         )
         if abs(share_delta) >= SHARE_THRESHOLD and support >= min_support:
             label = str(variant.get("label", ""))
@@ -771,19 +760,19 @@ def _changes(diff: Mapping[str, object], min_support: int) -> list[dict[str, obj
             )
 
     base_present, cand_present = (
-        _mapping(present.get("baseline")),
-        _mapping(present.get("candidate")),
+        as_mapping(present.get("baseline")),
+        as_mapping(present.get("candidate")),
     )
     for kind, name, presence, describe in (
         ("cost_per_trace_change", "mean_cost_per_trace", "cost", "Mean supplied cost per trace"),
         ("duration_p95_change", "duration_p95_ms", "duration", "Event p95 duration (ms)"),
     ):
-        metric = _mapping(metrics.get(name))
+        metric = as_mapping(metrics.get(name))
         relative = _number(metric.get("relative_delta"))
         if (
             relative is not None
             and abs(relative) >= RELATIVE_THRESHOLD
-            and min(_int(base_present.get(presence)), _int(cand_present.get(presence)))
+            and min(as_int(base_present.get(presence)), as_int(cand_present.get(presence)))
             >= min_support
         ):
             changes.append(
@@ -826,11 +815,11 @@ def compare_analyses(
         "totals": {
             "baseline": {
                 "traces": _traces(baseline),
-                "events": _int(_mapping(baseline.get("totals")).get("events")),
+                "events": as_int(as_mapping(baseline.get("totals")).get("events")),
             },
             "candidate": {
                 "traces": _traces(candidate),
-                "events": _int(_mapping(candidate.get("totals")).get("events")),
+                "events": as_int(as_mapping(candidate.get("totals")).get("events")),
             },
         },
         "outcomes": _outcomes(baseline, candidate),
