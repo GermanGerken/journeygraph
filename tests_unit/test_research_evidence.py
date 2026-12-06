@@ -61,6 +61,48 @@ def test_ci_contract_rejects_missing_windows_wheel_verification(
     assert any("python scripts/verify_wheel.py" in failure for failure in failures)
 
 
+def test_ci_contract_rejects_actions_not_pinned_to_a_commit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    workflow_dir = tmp_path / ".github" / "workflows"
+    workflow_dir.mkdir(parents=True)
+    (workflow_dir / "ci.yml").write_text(
+        "jobs:\n  quality:\n    steps:\n"
+        f"      - uses: actions/checkout@{'a' * 40} # v7.0.1\n"
+        "      - uses: actions/setup-python@v7\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(check_docs, "ROOT", tmp_path)
+
+    # Act
+    failures = check_docs._check_ci_workflow()
+
+    # Assert
+    unpinned = [failure for failure in failures if "full immutable commit SHA" in failure]
+    assert unpinned == [
+        "CI workflow action must use a full immutable commit SHA: actions/setup-python@v7"
+    ]
+
+
+def test_example_check_requires_the_documented_output(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange: a README without the documented check output
+    example = tmp_path / "examples" / "agent-regression"
+    example.mkdir(parents=True)
+    (example / "README.md").write_text("# Example\n", encoding="utf-8")
+    monkeypatch.setattr(check_docs, "ROOT", tmp_path)
+
+    # Act
+    failures = check_docs._check_agent_regression_example()
+
+    # Assert
+    assert failures == [
+        "examples/agent-regression/README.md must show the output of journeygraph check"
+    ]
+
+
 def test_synthetic_evidence_schema_and_references_are_valid() -> None:
     # Arrange
     schema = _document(SCHEMA_PATH)

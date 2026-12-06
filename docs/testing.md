@@ -28,9 +28,9 @@ claimed as a supported development interface.
 
 | Command | Purpose |
 | --- | --- |
-| `make format` | Apply Ruff formatting and safe lint fixes to source, tests, and scripts. |
+| `make format` | Apply Ruff formatting and safe lint fixes to source, tests, scripts, and examples. |
 | `make format-check` | Verify formatting without changing files. |
-| `make lint` | Run the configured Ruff rules. |
+| `make lint` | Run the configured Ruff rules over source, tests, scripts, and examples. |
 | `make typecheck` | Run strict mypy over `src` and `scripts`. |
 | `make test-unit` | Run pure unit tests. |
 | `make test-integration` | Run component-composition tests. |
@@ -42,7 +42,7 @@ claimed as a supported development interface.
 | `make dist-check` | Verify the already-built wheel/sdist identity, metadata, contents, and SHA-256 manifest without rebuilding. |
 | `make wheel-smoke` | Build and test an isolated wheel installation, CLI help, and demo. |
 | `make demo` | Write the deterministic demo to `artifacts/demo`, replacing prior demo artifacts. |
-| `make docs-check` | Check documentation links, contracts, examples, and required files. |
+| `make docs-check` | Check documentation links, contracts, workflow pins, examples, and required files. |
 | `make corpus-check` | Validate publishable OTLP fixture structure, provenance, digest, and disclosure rules. |
 | `make trace-openinference` | Regenerate the offline instrumented OpenInference fixture through the pinned local Collector. |
 | `make trace-demo` | Regenerate the pinned official OpenTelemetry Demo fixture; requires Docker and network access. |
@@ -60,10 +60,13 @@ replacement for the isolated wheel smoke test.
 
 The documentation check validates the real-trace evidence JSON Schema and public examples,
 their internal dataset/run/gap references, and the absence of tracked files under
-`data/private/`. The separate corpus check validates committed OTLP fixtures, strict provenance
-and pin schemas, exact manifest consistency with capture inputs, and rejects tracked
-raw/private/external-corpus files. Neither check inspects ignored private datasets or replaces a
-manual disclosure review.
+`data/private/`. It requires every action in the CI and release workflows to be pinned to a
+full commit SHA (Dependabot keeps the pins current), and it runs the
+[agent-regression example](../examples/agent-regression/README.md) and fails when
+`journeygraph check` no longer prints the output and exit code that its README shows. The
+separate corpus check validates committed OTLP fixtures, strict provenance and pin schemas,
+exact manifest consistency with capture inputs, and rejects tracked raw/private/external-corpus
+files. Neither check inspects ignored private datasets or replaces a manual disclosure review.
 
 ## Test layers
 
