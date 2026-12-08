@@ -167,7 +167,8 @@ def test_an_identical_exported_copy_is_imported_once_from_its_trial(tmp_path: Pa
             "imported once from there",
         )
     ]
-    roof = next(c for c in analysis.report["cohorts"] if c["value"] == "roof-check")
+    cohorts = analysis.report["cohorts"]["items"]
+    roof = next(c for c in cohorts if c["value"] == "roof-check")
     assert roof["trace_count"] == 2
     assert roof["scores"]["count"] == 2
 
