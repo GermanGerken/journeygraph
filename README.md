@@ -1,7 +1,8 @@
 # JourneyGraph
 
-Local-first graph analytics for recurring paths, loops, failures, and outcomes across
-AI-agent traces and event data.
+Compare AI agent runs between versions: what changed in paths, tool calls, errors, retries,
+cost, and outcomes across thousands of traces. Local-first graph analytics for agent traces
+and event data.
 
 > **JourneyGraph does not collect traces. It analyzes the traces and event exports you already
 > have.** Core analysis runs locally, needs no account or API key, and sends no telemetry.
