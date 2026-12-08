@@ -553,12 +553,52 @@ def _read_json(path: Path, location: str) -> object:
         ) from error
 
 
+def _in_trial(trajectory: Path) -> bool:
+    return (
+        trajectory.parent.name == "agent" and (trajectory.parent.parent / "result.json").is_file()
+    )
+
+
+def _identical_copies(files: list[Path], root: Path) -> tuple[set[Path], list[Issue]]:
+    """Find byte-identical trajectory files to import once.
+
+    Tools that export runs, such as the PLE competition kit, copy each trial's trajectory to
+    another folder of the same run. A copy carries the same ``session_id`` but no trial result,
+    so of identical files the one in a Harbor trial directory is kept (else the first in path
+    order) and the others are skipped with a warning. Identical files in two trial directories
+    stay ambiguous and are left to the duplicate check.
+    """
+
+    groups: dict[str, list[Path]] = {}
+    for file in files:
+        groups.setdefault(hashlib.sha256(file.read_bytes()).hexdigest(), []).append(file)
+    skipped: set[Path] = set()
+    warnings: list[Issue] = []
+    for group in groups.values():
+        trials = [file for file in group if _in_trial(file)]
+        if len(group) < 2 or len(trials) > 1:
+            continue
+        kept = trials[0] if trials else group[0]
+        kept_location = kept.relative_to(root).as_posix()
+        for file in group:
+            if file == kept:
+                continue
+            skipped.add(file)
+            warnings.append(
+                _warning(
+                    "atif_identical_copy",
+                    f"file[{file.relative_to(root).as_posix()}]",
+                    f"identical to file[{kept_location}]; imported once from there",
+                    "no action needed; pass the trial directories alone to skip the check",
+                )
+            )
+    return skipped, warnings
+
+
 def _trial_for(trajectory: Path) -> TrialResult | None:
-    if trajectory.parent.name != "agent":
+    if not _in_trial(trajectory):
         return None
     result_path = trajectory.parent.parent / "result.json"
-    if not result_path.is_file():
-        return None
     result = parse_trial_result(_read_json(result_path, "result.json"))
     if result.task is None:
         task = trajectory.parent.parent.name.split("__", 1)[0]
@@ -581,10 +621,11 @@ def read_atif(
             "pass an ATIF trajectory file or a Harbor job directory",
         )
     root = input_path if input_path.is_dir() else input_path.parent
+    skipped, copy_warnings = _identical_copies(files, root)
     records: list[SourceRecord] = []
-    warnings: list[Issue] = []
+    warnings: list[Issue] = list(copy_warnings)
     seen: dict[str, str] = {}
-    for file in files:
+    for file in (file for file in files if file not in skipped):
         relative = file.relative_to(root).as_posix()
         location = f"file[{relative}]"
         imported = map_trajectory(

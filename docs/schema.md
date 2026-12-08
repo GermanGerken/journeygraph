@@ -341,7 +341,11 @@ The input is one trajectory file or a directory; a directory contributes every
 
 - `trace_id` is the trajectory's `session_id`, else `trajectory_id`, else the file path below the
   input directory, with characters outside the identifier rule replaced by `-`. Two files with
-  the same `session_id` are a `duplicate_atif_trace` format error.
+  the same `session_id` are a `duplicate_atif_trace` format error, with one exception:
+  byte-identical files, such as the exported copy that the PLE competition kit writes under
+  a run's `artifacts/`, are imported once with an `atif_identical_copy` warning for each
+  skipped copy. The copy in a Harbor trial directory is kept, because only it has the trial
+  result; identical files in two trial directories remain a `duplicate_atif_trace` error.
 - Steps with `source` `user` or `system`, steps with `is_copied_context: true`, and the inference
   of a step with `llm_call_count: 0` (a deterministic dispatch) are not exported; the tool calls
   of a dispatch step become children of the root.
@@ -377,8 +381,9 @@ figures are unavailable. Paths, sequences, loops, and outcome associations remai
 `verifier_result.rewards.reward` is at or above `--success-threshold` (default `1.0`) and
 `failure` below it. A trial without a numeric reward, or with `exception_info`, has no explicit
 outcome and is reconciled as `unknown`. The trial's `task_name` (else the trial directory name
-before `__`) becomes metadata `workflow`, so `--cohort-key workflow` compares per task. The
-reward itself is not kept, because canonical outcomes are categorical.
+before `__`) becomes metadata `workflow`, so `--cohort-key workflow` compares per task. A
+reward from 0 to 1 is also kept as the root's evaluation `score`, rounded to 12 decimals, so
+`diff` compares mean scores without a threshold.
 
 ## Ordering and duplicates
 
