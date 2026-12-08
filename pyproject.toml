@@ -5,16 +5,19 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "journeygraph"
 version = "0.7.0"
-description = "Local-first graph analytics for AI agent traces and event data"
+description = "Compare AI agent runs between versions: what changed in tool calls, errors, cost, and outcomes"
 readme = "README.md"
 requires-python = ">=3.11"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
 authors = [{ name = "German Gerken" }]
 keywords = [
+  "agent-evaluation",
+  "agent-regression",
   "ai-agents",
   "graph-analytics",
   "journey-analysis",
+  "llm-evaluation",
   "llm-observability",
   "opentelemetry",
   "path-mining",

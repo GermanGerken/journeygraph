@@ -8,6 +8,11 @@ changes may occur in minor versions, but they must be called out with migration 
 
 ## Unreleased
 
+### Changed
+
+- The package description, README opening, and `journeygraph --help` now say what the tool is
+  for: comparing AI agent runs between versions.
+
 ### Fixed
 
 - The ATIF importer accepts a PLE competition kit run folder as a whole. The kit copies each

@@ -202,8 +202,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="journeygraph",
         description=(
-            "Local-first graph analytics for recurring paths, loops, failures, and outcomes "
-            "across AI-agent traces and event data."
+            "Compare AI agent runs between versions: what changed in paths, tool calls, "
+            "errors, cost, and outcomes. Local-first graph analytics for agent traces and "
+            "event data."
         ),
         epilog=(
             "Formats: jsonl, csv, parquet, otlp-json, otlp-jsonl, otlp-proto, otlp-proto-file, "
