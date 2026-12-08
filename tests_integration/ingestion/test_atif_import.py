@@ -131,7 +131,9 @@ def test_duplicate_sessions_and_empty_directories_are_format_errors(tmp_path: Pa
     duplicate = job / "dev" / "again__zzz" / "agent"
     duplicate.mkdir(parents=True)
     source = job / "dev" / "roof-check__aaa" / "agent" / "trajectory.json"
-    (duplicate / "trajectory.json").write_text(source.read_text("utf-8"), encoding="utf-8")
+    reused = json.loads(source.read_text("utf-8"))
+    reused["steps"] = reused["steps"][:-1]
+    (duplicate / "trajectory.json").write_text(json.dumps(reused), encoding="utf-8")
     empty = tmp_path / "empty"
     empty.mkdir()
 
@@ -140,6 +142,48 @@ def test_duplicate_sessions_and_empty_directories_are_format_errors(tmp_path: Pa
         validate_file(job, input_format="atif")
     with pytest.raises(FormatError, match="no_atif_trajectories"):
         validate_file(empty, input_format="atif")
+
+
+def test_an_identical_exported_copy_is_imported_once_from_its_trial(tmp_path: Path) -> None:
+    # Arrange: a run folder that also holds an exported copy of each trajectory, as the PLE
+    # kit writes it; the copy sorts before the trial directory.
+    job = _job(tmp_path)
+    source = job / "dev" / "roof-check__aaa" / "agent" / "trajectory.json"
+    copy = job / "artifacts" / "roof-check" / "trajectory.json"
+    copy.parent.mkdir(parents=True)
+    copy.write_bytes(source.read_bytes())
+
+    # Act
+    analysis = analyze_file(job, input_format="atif", cohort_key="workflow")
+
+    # Assert
+    dataset = analysis.dataset
+    assert len(dataset.traces) == 3
+    warnings = [issue for issue in dataset.warnings if issue.code == "atif_identical_copy"]
+    assert [(issue.location, issue.message) for issue in warnings] == [
+        (
+            "file[artifacts/roof-check/trajectory.json]",
+            "identical to file[dev/roof-check__aaa/agent/trajectory.json]; "
+            "imported once from there",
+        )
+    ]
+    cohorts = analysis.report["cohorts"]["items"]
+    roof = next(c for c in cohorts if c["value"] == "roof-check")
+    assert roof["trace_count"] == 2
+    assert roof["scores"]["count"] == 2
+
+
+def test_identical_trajectories_in_two_trials_stay_duplicates(tmp_path: Path) -> None:
+    # Arrange
+    job = _job(tmp_path)
+    source = job / "dev" / "roof-check__aaa"
+    _trial(job / "dev", "roof-check__ddd", 0.2, ["exec"])
+    other = job / "dev" / "roof-check__ddd" / "agent" / "trajectory.json"
+    other.write_bytes((source / "agent" / "trajectory.json").read_bytes())
+
+    # Act / Assert
+    with pytest.raises(FormatError, match="duplicate_atif_trace"):
+        validate_file(job, input_format="atif")
 
 
 def test_malformed_trajectory_json_is_a_format_error(tmp_path: Path) -> None:

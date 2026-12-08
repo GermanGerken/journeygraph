@@ -201,3 +201,42 @@ def test_atif_steps_without_atif_is_a_usage_error(
     result.assert_exit(2)
     assert_no_traceback(result)
     assert "--atif-steps applies only to --format atif" in result.stderr
+
+
+def test_a_kit_run_folder_with_exported_copies_compares_task_by_task(
+    cli: Callable[..., CommandResult], tmp_path: Path
+) -> None:
+    # Arrange: two run folders laid out as the PLE kit writes them, each with an exported
+    # copy of every trajectory under artifacts/ next to the trial directories.
+    runs = []
+    for name, reward in (("base", 0.25), ("variant", 0.5)):
+        run = tmp_path / name
+        _write_run(run / "attempt1" / "jobs" / "dev", {"task-a__1": (reward, ["bash", "bash"])})
+        source = run / "attempt1" / "jobs" / "dev" / "task-a__1" / "agent" / "trajectory.json"
+        copy = run / "artifacts" / "task-a" / "trajectory.json"
+        copy.parent.mkdir(parents=True)
+        copy.write_bytes(source.read_bytes())
+        runs.append(run)
+
+    # Act
+    result = cli(
+        "diff",
+        runs[0],
+        runs[1],
+        "--format",
+        "atif",
+        "--cohort-key",
+        "workflow",
+        "--min-support",
+        "1",
+        "--output-dir",
+        tmp_path / "diff",
+    )
+
+    # Assert: each trajectory is imported once, from its trial, so the reward is kept.
+    result.assert_exit(0)
+    assert_no_traceback(result)
+    assert "compared: 1 baseline trace(s), 1 candidate trace(s)" in result.stdout
+    diff = read_json(tmp_path / "diff" / "diff.json")
+    assert diff["metrics"]["mean_score"]["delta"] == 0.25
+    assert _CONTENT_SENTINEL not in result.stdout + result.stderr

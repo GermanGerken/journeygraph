@@ -8,6 +8,17 @@ changes may occur in minor versions, but they must be called out with migration 
 
 ## Unreleased
 
+### Fixed
+
+- The ATIF importer accepts a PLE competition kit run folder as a whole. The kit copies each
+  trajectory to the run's `artifacts/`, which made the directory a `duplicate_atif_trace`
+  error. Byte-identical trajectory files are now imported once, from the Harbor trial
+  directory when one of them is in it, and each skipped copy gets an `atif_identical_copy`
+  warning. Files that share a `session_id` but differ, or identical files in two trial
+  directories, are still an error.
+- `docs/schema.md` no longer says that the ATIF trial reward is dropped: since 0.6.0 it is the
+  root's `score`.
+
 ## [0.7.0] - 2026-12-06
 
 ### Added

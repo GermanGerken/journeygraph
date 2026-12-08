@@ -161,3 +161,24 @@ check on the PLE dev trajectories above.
 - **A hint in the default mode.** A trajectory whose `notes` start with the kit's
   `serve stop condition:` gets an `atif_tool_call_steps` warning that suggests the option.
   `notes` is only tested for that prefix and never exported.
+
+## Amendment: identical exported copies
+
+Added on 2026-12-08. Pointing `journeygraph diff` at two PLE kit run folders failed with
+`duplicate_atif_trace`: the kit's `eval/run.py` copies each trial's trajectory to
+`runs/<run>/artifacts/<task>/trajectory.json`, and the directory import reads both files. On
+ten real trials the copies were byte-identical to the originals. Users had to know to pass
+`attempt1/jobs` instead.
+
+- **Identical bytes, imported once.** Before mapping, files below the input directory are
+  grouped by SHA-256 of their bytes. Of a group, the file in a Harbor trial directory
+  (`<trial>/agent/trajectory.json` next to `result.json`) is kept, else the first in path
+  order, and each other file gets an `atif_identical_copy` warning. Keeping the trial file
+  matters: only it carries the outcome, score, and `workflow`, and the copy sorts first.
+- **Still an error:** different files with one `session_id`, and identical files in two trial
+  directories, which could be two trials whose results disagree.
+- **Docs fix in the same change:** the schema still said the trial reward is not kept, which
+  stopped being true when 0.6.0 added `score`.
+- Tests: integration (identical copy kept once from the trial with its score; identical files
+  in two trials stay an error; the earlier duplicate test now uses a different file) and a
+  functional `diff` over two kit-style run folders.
