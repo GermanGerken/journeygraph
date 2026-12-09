@@ -375,6 +375,11 @@ privacy, stable identities, format compatibility, or architecture need an approv
 Please read [CONTRIBUTING.md](CONTRIBUTING.md), the [Code of Conduct](CODE_OF_CONDUCT.md), and
 the [Security Policy](SECURITY.md) before submitting material.
 
+New here? Start with [issue #78](https://github.com/GermanGerken/journeygraph/issues/78) and the
+issues labelled
+[`good first issue`](https://github.com/GermanGerken/journeygraph/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22):
+each one is small and names the files to change and the test to add.
+
 ## License
 
 JourneyGraph is available under the [Apache License 2.0](LICENSE).
