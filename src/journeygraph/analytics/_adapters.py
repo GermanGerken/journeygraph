@@ -51,6 +51,9 @@ class EventLike(Protocol):
     @property
     def metadata(self) -> Mapping[str, object]: ...
 
+    @property
+    def sort_key(self) -> tuple[int, str]: ...
+
 
 class TraceLike(Protocol):
     @property

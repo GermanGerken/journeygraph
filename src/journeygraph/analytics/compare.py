@@ -14,7 +14,7 @@ from collections.abc import Callable, Mapping, Sequence
 from ._payload import as_int, as_items, as_mapping
 from .findings import DEFAULT_MIN_SUPPORT, wilson_bounds
 
-DIFF_SCHEMA_VERSION = "1.3"
+DIFF_SCHEMA_VERSION = "1.4"
 MAX_CHANGES = 15
 SUCCESS_RATE_THRESHOLD = 0.05
 SCORE_THRESHOLD = 0.05
@@ -38,6 +38,8 @@ _KIND_ORDER = (
 )
 
 Payload = Mapping[str, object]
+Bounds = tuple[float, float] | None
+SCORE_BOUNDS: Bounds = (-1.0, 1.0)
 
 
 def _round(value: float | None) -> float | None:
@@ -64,6 +66,10 @@ def _relative(baseline: float | None, candidate: float | None) -> float | None:
     if baseline is None or candidate is None or baseline == 0:
         return None
     return _round((candidate - baseline) / baseline)
+
+
+def _clip(value: float, bounds: Bounds) -> float | None:
+    return _round(value if bounds is None else min(max(value, bounds[0]), bounds[1]))
 
 
 def _percent(value: float | None) -> str:
@@ -174,11 +180,14 @@ def student_t_quantile(probability: float, df: float) -> float:
 def welch_interval(
     baseline: tuple[float | None, float | None, int],
     candidate: tuple[float | None, float | None, int],
+    *,
+    bounds: Bounds = SCORE_BOUNDS,
 ) -> dict[str, object] | None:
     """Return the 95% Welch interval for ``candidate - baseline`` mean, from (mean, std, n) pairs.
 
     ``None`` when a side has fewer than two values or neither side varies. Scores lie in [0, 1],
-    so the bounds are clipped to [-1, 1].
+    so by default the bounds are clipped to [-1, 1]; pass ``bounds=None`` for unbounded values
+    such as durations and costs.
     """
 
     (base_mean, base_std, base_n), (cand_mean, cand_std, cand_n) = baseline, candidate
@@ -197,19 +206,21 @@ def welch_interval(
         "method": "welch",
         "level": 0.95,
         "df": _round(df),
-        "low": _round(max(-1.0, difference - margin)),
-        "high": _round(min(1.0, difference + margin)),
+        "low": _clip(difference - margin, bounds),
+        "high": _clip(difference + margin, bounds),
     }
 
 
-def paired_interval(differences: Sequence[float]) -> dict[str, object] | None:
+def paired_interval(
+    differences: Sequence[float], *, bounds: Bounds = SCORE_BOUNDS
+) -> dict[str, object] | None:
     """Return the 95% paired t-interval for the mean of per-pair differences.
 
     Used for the mean-score change over cohorts present on both sides (for example the same
     tasks run by two agent versions): pairing removes the spread between cohorts, which an
     unpaired interval counts as noise. ``None`` below two pairs or when every difference is the
     same. Each pair counts once, so the mean difference can differ from the overall delta when
-    cohorts have different trace counts.
+    cohorts have different trace counts. Bounds are clipped as in :func:`welch_interval`.
     """
 
     if len(differences) < 2:
@@ -226,8 +237,37 @@ def paired_interval(differences: Sequence[float]) -> dict[str, object] | None:
         "pairs": len(differences),
         "df": df,
         "mean_difference": _round(mean),
-        "low": _round(max(-1.0, mean - margin)),
-        "high": _round(min(1.0, mean + margin)),
+        "low": _clip(mean - margin, bounds),
+        "high": _clip(mean + margin, bounds),
+    }
+
+
+def paired_ratio(pairs: Sequence[tuple[float, float]]) -> dict[str, object] | None:
+    """Return the 95% interval for the typical ``candidate / baseline`` ratio over pairs.
+
+    Each pair is a (baseline mean, candidate mean) of one cohort present on both sides. The
+    ratio is the geometric mean of the per-pair ratios, with a paired t-interval on their
+    logarithms, so a change reads as a percentage (1.41 is 41% more). Pairs with a value of
+    zero or below are skipped. ``None`` below two usable pairs or when every ratio is the same.
+    """
+
+    logs = [math.log(cand / base) for base, cand in pairs if base > 0 and cand > 0]
+    if len(logs) < 2:
+        return None
+    spread = statistics.stdev(logs)
+    if spread == 0:
+        return None
+    mean = statistics.fmean(logs)
+    df = len(logs) - 1
+    margin = student_t_quantile(0.975, df) * spread / math.sqrt(len(logs))
+    return {
+        "method": "paired_log_t",
+        "level": 0.95,
+        "pairs": len(logs),
+        "df": df,
+        "ratio": _round(math.exp(mean)),
+        "low": _round(math.exp(mean - margin)),
+        "high": _round(math.exp(mean + margin)),
     }
 
 
@@ -241,6 +281,27 @@ def _cohort_score_differences(cohorts: Mapping[str, object]) -> list[float]:
         and item.get("value") is not None
         and (delta := _number(item.get("mean_score_delta"))) is not None
     ]
+
+
+def _cohort_pairs(cohorts: Mapping[str, object], name: str) -> list[tuple[float, float]]:
+    """Per-cohort (baseline, candidate) values of ``name`` for named cohorts on both sides.
+
+    A cost pair needs a cost on every trace of the cohort on both sides.
+    """
+
+    pairs: list[tuple[float, float]] = []
+    for item in as_items(cohorts.get("items")):
+        if item.get("status") != "common" or item.get("value") is None:
+            continue
+        before, after = as_mapping(item.get("baseline")), as_mapping(item.get("candidate"))
+        if name == "mean_cost_per_trace" and not (
+            before.get("cost_complete") is True and after.get("cost_complete") is True
+        ):
+            continue
+        base, cand = _number(before.get(name)), _number(after.get(name))
+        if base is not None and cand is not None:
+            pairs.append((base, cand))
+    return pairs
 
 
 def _outcomes(baseline: Payload, candidate: Payload) -> dict[str, object]:
@@ -389,6 +450,19 @@ def _variant_description(item: Mapping[str, object]) -> dict[str, object]:
     return {"label": " → ".join(parts)}
 
 
+def _trace_metric(item: Payload, name: str) -> tuple[float | None, float | None, int, bool]:
+    """Return (mean, std, count, complete) of a per-trace metric; absent before analysis 1.5.
+
+    ``complete`` is true when every trace has the value, so the per-trace mean equals the
+    sum divided by the trace count.
+    """
+
+    summary = as_mapping(as_mapping(item.get("trace_metrics")).get(name))
+    count = as_int(summary.get("count"))
+    complete = count > 0 and as_int(summary.get("missing_count")) == 0
+    return _number(summary.get("mean")), _number(summary.get("std")), count, complete
+
+
 def _metric_side(report: Payload) -> dict[str, float | int | None]:
     metrics = as_mapping(report.get("metrics"))
     traces = _traces(report)
@@ -397,6 +471,9 @@ def _metric_side(report: Payload) -> dict[str, float | int | None]:
     duration = as_mapping(metrics.get("duration_ms"))
     cost_present = as_int(cost.get("count"))
     token_present = as_int(tokens.get("count"))
+    wall_mean, wall_std, wall_present, _ = _trace_metric(report, "wall_ms")
+    work_mean, work_std, work_present, _ = _trace_metric(report, "work_ms")
+    _, cost_std, cost_traces, cost_complete = _trace_metric(report, "cost_usd")
     return {
         "mean_cost_per_trace": _ratio(_number(cost.get("sum")) or 0.0, traces)
         if cost_present
@@ -406,12 +483,26 @@ def _metric_side(report: Payload) -> dict[str, float | int | None]:
         else None,
         "duration_p50_ms": _number(duration.get("p50")),
         "duration_p95_ms": _number(duration.get("p95")),
+        "trace_wall_ms": wall_mean,
+        "trace_work_ms": work_mean,
         "mean_score": _number(as_mapping(report.get("scores")).get("mean")),
         "score_std": _number(as_mapping(report.get("scores")).get("std")),
         "cost_present": cost_present,
         "duration_present": as_int(duration.get("count")),
         "score_present": as_int(as_mapping(report.get("scores")).get("count")),
+        "trace_wall_ms_std": wall_std,
+        "trace_wall_ms_present": wall_present,
+        "trace_work_ms_std": work_std,
+        "trace_work_ms_present": work_present,
+        # A cost interval needs a cost on every trace: only then is the per-trace mean the
+        # reported mean_cost_per_trace (cost sum divided by all traces).
+        "mean_cost_per_trace_std": cost_std if cost_complete else None,
+        "mean_cost_per_trace_present": cost_traces if cost_complete else 0,
     }
+
+
+# Per-trace metrics that get Welch and paired intervals plus a paired ratio in ``metrics``.
+_UNBOUNDED_INTERVAL_METRICS = ("mean_cost_per_trace", "trace_wall_ms", "trace_work_ms")
 
 
 def _metrics(
@@ -424,6 +515,8 @@ def _metrics(
         "mean_total_tokens_per_trace",
         "duration_p50_ms",
         "duration_p95_ms",
+        "trace_wall_ms",
+        "trace_work_ms",
         "mean_score",
     ):
         base_value, cand_value = _number(base[name]), _number(cand[name])
@@ -439,6 +532,17 @@ def _metrics(
                 (cand_value, _number(cand["score_std"]), as_int(cand["score_present"])),
             )
             entry["paired_interval"] = paired_interval(_cohort_score_differences(cohorts))
+        elif name in _UNBOUNDED_INTERVAL_METRICS:
+            pairs = _cohort_pairs(cohorts, name)
+            entry["interval"] = welch_interval(
+                (base_value, _number(base[f"{name}_std"]), as_int(base[f"{name}_present"])),
+                (cand_value, _number(cand[f"{name}_std"]), as_int(cand[f"{name}_present"])),
+                bounds=None,
+            )
+            entry["paired_interval"] = paired_interval(
+                [after - before for before, after in pairs], bounds=None
+            )
+            entry["paired_ratio"] = paired_ratio(pairs)
         result[name] = entry
     result["present_counts"] = {
         "baseline": {
@@ -464,6 +568,9 @@ def _cohort_side(item: Mapping[str, object] | None) -> dict[str, object] | None:
     cost = as_mapping(metrics.get("cost_usd"))
     tokens = as_mapping(metrics.get("total_tokens"))
     cost_present = as_int(cost.get("count"))
+    wall_mean = _trace_metric(item, "wall_ms")[0]
+    work_mean = _trace_metric(item, "work_ms")[0]
+    cost_complete = _trace_metric(item, "cost_usd")[3]
     return {
         "trace_count": traces,
         "known_outcomes": known,
@@ -479,6 +586,9 @@ def _cohort_side(item: Mapping[str, object] | None) -> dict[str, object] | None:
         "mean_score": _number(as_mapping(item.get("scores")).get("mean")),
         "score_std": _number(as_mapping(item.get("scores")).get("std")),
         "score_present": as_int(as_mapping(item.get("scores")).get("count")),
+        "cost_complete": cost_complete,
+        "trace_wall_ms": wall_mean,
+        "trace_work_ms": work_mean,
     }
 
 

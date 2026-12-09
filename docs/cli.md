@@ -250,7 +250,7 @@ journeygraph diff last-week.jsonl this-week.jsonl --output-dir release-diff
 ```
 
 Both inputs are analyzed with identical options, then compared. The command writes
-`diff.json` (`diff_schema_version: "1.3"`) and a static, escaped `diff.html`, and prints each
+`diff.json` (`diff_schema_version: "1.4"`) and a static, escaped `diff.html`, and prints each
 notable change. The comparison covers outcome rates, success among known outcomes with a 95%
 Newcombe interval for the difference, categories (added, removed, common; trace share, error
 rate, p95 duration, success), transitions, path variants, cohorts, and mean score, cost,
@@ -276,6 +276,21 @@ Two 95% intervals come with the overall mean-score change:
 Each interval is `null` below two values (two scored traces per side, or two paired cohorts) or
 when no value varies. Bounds are clipped to [-1, 1]. Intervals describe sampling uncertainty under
 the usual t-interval assumptions; with a handful of tasks they are wide, which is the point.
+
+Duration and cost get the same intervals, from one value per trace:
+
+- `metrics.trace_wall_ms`: mean wall time per trace, from the first event start to the last event
+  end. Parallel events (for example tool calls that run at once) count once, so this is the time
+  a user or a CI budget waits for.
+- `metrics.trace_work_ms`: mean summed event duration per trace ("work done"). Parallel events
+  each count, so with parallel tool calls work can grow while wall time shrinks.
+- `metrics.mean_cost_per_trace`: mean supplied cost per trace. Its intervals need a cost on every
+  trace; otherwise they are `null`.
+
+Each has `interval` (Welch), `paired_interval` (over the named cohorts on both sides, using each
+cohort's mean), and `paired_ratio`: the typical candidate/baseline ratio (geometric mean of the
+per-cohort ratios, with a paired t-interval on their logarithms), so 1.41 reads as 41% more. These
+bounds are not clipped. `duration_p50_ms` and `duration_p95_ms` stay percentiles over events.
 
 Cohorts group traces by the metadata key `--cohort-key` (default `cohort`), so
 `--cohort-key workflow` compares each task or workflow on its own. For each cohort value the

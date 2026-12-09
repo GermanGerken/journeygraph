@@ -46,6 +46,26 @@ def _score_change(delta: object, interval: object) -> str:
     return f"{delta:+.3f}"
 
 
+def _metric_change(values: Mapping[str, object]) -> str:
+    """Format a metric change with its 95% interval: paired when available, else Welch."""
+
+    delta = values.get("delta")
+    if isinstance(delta, bool) or not isinstance(delta, (int, float)):
+        return "—"
+    paired = as_mapping(values.get("paired_interval"))
+    welch = as_mapping(values.get("interval"))
+    bounds, label = (paired, "paired") if paired else (welch, "Welch")
+    low, high = bounds.get("low"), bounds.get("high")
+    if not (isinstance(low, (int, float)) and isinstance(high, (int, float))):
+        return f"{delta:+,.6g}"
+    text = f"{delta:+,.6g} ({low:+,.6g} to {high:+,.6g}, {label})"
+    ratio = as_mapping(values.get("paired_ratio"))
+    middle, ratio_low, ratio_high = ratio.get("ratio"), ratio.get("low"), ratio.get("high")
+    if all(isinstance(value, (int, float)) for value in (middle, ratio_low, ratio_high)):
+        text += f"; ratio {middle:.2f} ({ratio_low:.2f} to {ratio_high:.2f})"
+    return text
+
+
 def render_diff_html(diff: Mapping[str, object]) -> str:
     """Render a local comparison report with no executable script or remote dependency."""
 
@@ -118,6 +138,7 @@ def render_diff_html(diff: Mapping[str, object]) -> str:
             _number(as_mapping(values).get("baseline")),
             _number(as_mapping(values).get("candidate")),
             _relative(as_mapping(values).get("relative_delta")),
+            _metric_change(as_mapping(values)),
         )
         for name, values in as_mapping(diff.get("metrics")).items()
         if name != "present_counts"
@@ -215,7 +236,7 @@ def render_diff_html(diff: Mapping[str, object]) -> str:
   <section id="categories"><h2>Operation categories</h2>{render_table(("Category", "Status", "Baseline traces", "Candidate traces", "Baseline errors", "Candidate errors", "Baseline success", "Candidate success"), category_rows, "No categories available.")}</section>
   <section id="variants"><h2>Path variants</h2>{render_table(("Variant", "Status", "Baseline share", "Candidate share", "Change"), variant_rows, "No path variants available.")}</section>
   <section id="cohorts"><h2>Cohorts</h2><p class="note">{cohort_note}</p>{render_table(("Value", "Status", "Baseline traces", "Candidate traces", "Baseline success", "Candidate success", "Baseline mean score", "Candidate mean score", "Score change (95% interval)", "Baseline events per trace", "Candidate events per trace", "Baseline cost per trace", "Candidate cost per trace", "Cost change"), cohort_rows, "No cohorts available.")}</section>
-  <section id="metrics"><h2>Metrics</h2>{render_table(("Metric", "Baseline", "Candidate", "Relative change"), metric_rows, "No metrics available.")}</section>
+  <section id="metrics"><h2>Metrics</h2><p class="note">Trace wall ms is the time from the first event start to the last event end of a trace; trace work ms is the summed event duration, which counts parallel events each time. Duration p50 and p95 are over events. Changes show a 95% interval: paired over cohorts on both sides when available, else Welch.</p>{render_table(("Metric", "Baseline", "Candidate", "Relative change", "Change (95% interval)"), metric_rows, "No metrics available.")}</section>
   <script type="application/json" id="journeygraph-diff">{embedded}</script>
   <footer>Generated locally by JourneyGraph. No trace data was transmitted.</footer>
 </main>

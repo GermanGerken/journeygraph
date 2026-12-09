@@ -419,7 +419,7 @@ successful. `failure`, `dropoff`, and `handoff` require an explicit outcome valu
 
 ## Analysis schema
 
-`analysis.json` is a UTF-8 JSON object with `schema_version: "1.4"`. The packaged
+`analysis.json` is a UTF-8 JSON object with `schema_version: "1.5"`. The packaged
 [`analysis-v1.schema.json`](../src/journeygraph/schemas/analysis-v1.schema.json) describes the
 complete record shapes and required fields. Its public top-level sections are:
 
@@ -430,6 +430,7 @@ complete record shapes and required fields. Its public top-level sections are:
 | `totals` | Input records, accepted events, traces, nodes, transitions, unique transitions, paths, and warnings. |
 | `outcomes` | Reconciled outcome `counts` and trace-level `rates`. |
 | `scores` | Summary of per-trace evaluation scores (`count`, `missing_count`, `sum`, `min`, `max`, `mean`, `p50`, `p95`): one value per trace that has a `score`; traces without one are counted as missing. `std` is the sample standard deviation of the scores (`null` below two scores). Added in schema 1.3; `std` in 1.4. |
+| `trace_metrics` | One value per trace (`scope: "traces"`), overall and per cohort, each summarized like `scores` (with `std`): `wall_ms` is the latest event end minus the earliest event start, so overlapping events count once; `work_ms` is the summed event duration; `cost_usd` is the summed supplied cost, missing for a trace without one. Added in schema 1.5. |
 | `nodes` | Stable node IDs, labels, categories, event counts, trace counts, `error_event_count`, per-category `metrics` (`duration_ms`, `total_tokens`, `cost_usd`), and `trace_outcomes` of the traces that visit the category. |
 | `transitions` | Source/target IDs and labels, chronological-adjacency `weight`, distinct `trace_count`, and `trace_outcomes` of the traces that contain the transition. |
 | `entries`, `terminals` | First and last node counts across traces. |
@@ -439,7 +440,7 @@ complete record shapes and required fields. Its public top-level sections are:
 | `failure_points` | Technical error-event and explicit terminal-failure locations. |
 | `dropoff_points` | Terminal traces with an explicit `dropoff` outcome; historical source fields remain schema-compatible. |
 | `path_comparison` | Successful versus non-successful trace and path counts. |
-| `cohorts` | Configured metadata key, missing/conflicting counts, per-value outcomes, per-value event-level metrics, and per-value `scores`. |
+| `cohorts` | Configured metadata key, missing/conflicting counts, per-value outcomes, per-value event-level metrics, per-value `scores`, and per-value `trace_metrics`. |
 | `metrics` | Global event-level duration, token, and cost summaries. |
 | `warnings` | Stable structured data-quality and privacy issues. |
 | `findings` | `config` (`min_support`, `max_items`) and up to ten ranked association-only `items`. |

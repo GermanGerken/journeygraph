@@ -211,3 +211,26 @@ uncertainty next to it: in the three-task harness ablation the mean score moved 
   the existing rules: unavailable values fail explicitly.
 - **Not in this change:** a rule on the interval itself (for example "fail only when the whole
   interval is below -0.05"), and bootstrap intervals.
+
+## Amendment: duration and cost intervals (analysis 1.5, diff 1.4)
+
+Added on 2026-12-09 for [#80](https://github.com/GermanGerken/journeygraph/issues/80). A reader
+timing sandbox runs found that the first run was about 25% slower, and computed a paired interval
+on duration by hand: +5.45 s (3.4 to 7.5 s) paired, -17.0 to +28.0 s unpaired. `diff` had
+intervals only for the mean score.
+
+- **Per-trace values in the payload.** `trace_metrics` holds one value per trace, overall and per
+  cohort, with `std`, so stored `analysis.json` files still compare with intervals. Event-level
+  `metrics` stay as they are.
+- **Wall time is the main duration.** `wall_ms` runs from the earliest event start to the latest
+  event end. It is what a user or a CI budget waits for and stays right when tool calls run in
+  parallel, where summing event durations counts overlaps twice. The sum is kept as `work_ms`,
+  a separate "work done" number. On a reader's test set of 16 traces (4 tool calls one after
+  another or at once, 2 vCPU sandboxes), parallel calls cut wall time by 12% while work grew by
+  11%; event-level p50 read +62%.
+- **Mean with Welch and paired t-intervals**, as for the score, without clipping. A paired ratio
+  (geometric mean of per-cohort ratios, t-interval on logs) reads as a percentage.
+- **Cost intervals need a cost on every trace**, so that the per-trace mean is the reported
+  `mean_cost_per_trace`; cost pairs need complete cohorts on both sides.
+- **Not in this change:** a median with a bootstrap interval, notable-change kinds and `check`
+  rules on wall time, and per-cohort duration columns in `diff.html`.
