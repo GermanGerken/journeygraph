@@ -20,7 +20,7 @@ status line says where the work stands.
 | [`instrumented-trace-harness.md`](instrumented-trace-harness.md) | A reproducible, privacy-gated corpus from official OpenTelemetry and OpenInference instrumentation | #23 | test data only |
 | [`readable-report.md`](readable-report.md) | Per-node and per-transition statistics, ranked findings, a layered graph (analysis schema 1.1) | #26 | 0.2.0 |
 | [`path-variants.md`](path-variants.md) | Path variants, recurring sequences, trace filters (analysis schema 1.2) | #27 | 0.2.0 |
-| [`diff-and-check.md`](diff-and-check.md) | `journeygraph diff` and `journeygraph check`; amended for cohorts (#51), the evaluation score (#52), and score intervals and rules (#57) | #28 | 0.2.0; cohort and score amendments 0.6.0; score intervals and rules 0.7.0 |
+| [`diff-and-check.md`](diff-and-check.md) | `journeygraph diff` and `journeygraph check`; amended for cohorts (#51), the evaluation score (#52), score intervals and rules (#57), and duration and cost intervals (#80) | #28 | 0.2.0; cohort and score amendments 0.6.0; score intervals and rules 0.7.0; duration and cost intervals unreleased |
 | [`collector-jsonl.md`](collector-jsonl.md) | The `otlp-jsonl` input for Collector file-exporter output | #29 | 0.2.0 |
 | [`field-mapping.md`](field-mapping.md) | Declarative TOML field mappings (`--mapping`) | #31 | 0.3.0 |
 | [`inspect-command.md`](inspect-command.md) | `journeygraph inspect`: describe an export and draft a mapping; amended for the `score` field (#58) | #33 | 0.3.0; score amendment 0.7.0 |

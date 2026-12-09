@@ -28,7 +28,7 @@ from .findings import DEFAULT_MIN_SUPPORT, build_findings
 from .metrics import summarize_metric
 from .variants import path_variants, sequence_patterns
 
-ANALYSIS_SCHEMA_VERSION = "1.4"
+ANALYSIS_SCHEMA_VERSION = "1.5"
 _STANDARD_OUTCOMES = ("success", "failure", "handoff", "dropoff", "unknown")
 
 
@@ -78,17 +78,63 @@ def _trace_score(events: Sequence[EventLike]) -> Decimal | None:
     return scores[-1] if scores else None
 
 
-def _scores(views: Sequence[_TraceView]) -> dict[str, object]:
-    """Summarize per-trace evaluation scores; traces without a score count as missing.
+def _summary_with_std(values: Iterable[Decimal | None]) -> dict[str, object]:
+    """Summarize one value per trace, adding ``std`` (sample standard deviation).
 
-    ``std`` is the sample standard deviation of the scores (``null`` below two scores); with
-    ``mean`` and ``count`` it lets a stored ``analysis.json`` be compared with an interval.
+    ``std`` is ``null`` below two present values; with ``mean`` and ``count`` it lets a stored
+    ``analysis.json`` be compared with an interval.
     """
 
-    summary = summarize_metric(view.score for view in views)
-    values = [view.score for view in views if view.score is not None]
-    summary["std"] = json_number(statistics.stdev(values)) if len(values) >= 2 else None
+    observations = list(values)
+    summary = summarize_metric(observations)
+    present = [value for value in observations if value is not None]
+    summary["std"] = json_number(statistics.stdev(present)) if len(present) >= 2 else None
     return summary
+
+
+def _scores(views: Sequence[_TraceView]) -> dict[str, object]:
+    """Summarize per-trace evaluation scores; traces without a score count as missing."""
+
+    return _summary_with_std(view.score for view in views)
+
+
+_NS_PER_MS = Decimal(1_000_000)
+
+
+def _wall_ms(events: Sequence[EventLike]) -> Decimal | None:
+    """Return the wall time of a trace: latest event end minus earliest event start.
+
+    An event ends at its start plus ``duration_ms``. Overlapping events (parallel tool calls)
+    count once, unlike the summed duration.
+    """
+
+    if not events:
+        return None
+    start = min(event.sort_key[0] for event in events)
+    end = max(Decimal(event.sort_key[0]) + event.duration_ms * _NS_PER_MS for event in events)
+    return (end - Decimal(start)) / _NS_PER_MS
+
+
+def _work_ms(events: Sequence[EventLike]) -> Decimal | None:
+    """Return the summed event duration of a trace (work done, overlaps counted each time)."""
+
+    return sum((event.duration_ms for event in events), Decimal(0)) if events else None
+
+
+def _trace_cost(events: Sequence[EventLike]) -> Decimal | None:
+    costs = [event.cost_usd for event in events if event.cost_usd is not None]
+    return sum(costs, Decimal(0)) if costs else None
+
+
+def _trace_metrics(views: Sequence[_TraceView]) -> dict[str, object]:
+    """Summarize one value per trace: wall time, summed event duration, and cost."""
+
+    return {
+        "scope": "traces",
+        "wall_ms": _summary_with_std(_wall_ms(view.events) for view in views),
+        "work_ms": _summary_with_std(_work_ms(view.events) for view in views),
+        "cost_usd": _summary_with_std(_trace_cost(view.events) for view in views),
+    }
 
 
 def _trace_views(dataset: DatasetLike) -> tuple[_TraceView, ...]:
@@ -420,6 +466,7 @@ def _cohorts(views: Sequence[_TraceView], cohort_key: str | None) -> dict[str, o
                 "outcome_rates": _outcome_rates(cohort_outcomes, len(cohort_views)),
                 "metrics": _metrics(events),
                 "scores": _scores(cohort_views),
+                "trace_metrics": _trace_metrics(cohort_views),
             }
         )
     items.sort(key=lambda item: str(item["cohort_id"]))
@@ -506,6 +553,7 @@ def analyze_dataset(
         "path_comparison": _path_comparison(views),
         "cohorts": _cohorts(views, cohort_key),
         "metrics": _metrics(tuple(event for view in views for event in view.events)),
+        "trace_metrics": _trace_metrics(views),
         "warnings": _warnings(dataset),
         "filters": _filters_payload(filters, len(views)),
     }

@@ -34,7 +34,7 @@ def test_diff_reports_hand_computed_release_changes(
     result.assert_exit(0)
     assert sorted(path.name for path in output_dir.iterdir()) == ["diff.html", "diff.json"]
     diff = read_json(output_dir / "diff.json")
-    assert diff["diff_schema_version"] == "1.3"
+    assert diff["diff_schema_version"] == "1.4"
     assert [(change["kind"], change["label"]) for change in diff["changes"]] == [
         ("success_rate_change", "success among known outcomes"),
         ("category_added", "tool:rerank"),
@@ -171,6 +171,52 @@ def test_diff_reports_mean_score_changes_that_outcomes_hide(
 
     html = inspect_static_html(output_dir / "diff.html")
     assert "Candidate mean score" in html.text
+
+
+def test_diff_separates_wall_time_from_summed_duration_for_parallel_calls(
+    cli: Callable[..., CommandResult], fixture_dir: Path, tmp_path: Path
+) -> None:
+    # Arrange: three tasks, two runs each. Every run does plan (100 ms), three tool calls, and
+    # summarize (100 ms). In the candidate the tool calls start together and each takes 15-25%
+    # longer (shared CPU). Hand-computed per-task means (ms):
+    #   wall: a 6250 -> 3860, b 6250 -> 3387.5, c 6250 -> 3707.5 (-2390, -2862.5, -2542.5)
+    #   work: a 6250 -> 7460, b 6250 -> 7762.5, c 6250 -> 7157.5 (+1210, +1512.5, +907.5)
+    # Paired over tasks (t(0.975, 2) = 4.3027): wall -2598.33 (-3197.4 to -1999.3),
+    # work +1210 (458.5 to 1961.5).
+    output_dir = tmp_path / "diff"
+
+    # Act
+    result = cli(
+        "diff",
+        fixture_dir / "wall_sequential.jsonl",
+        fixture_dir / "wall_parallel.jsonl",
+        "--cohort-key",
+        "task",
+        "--output-dir",
+        output_dir,
+    )
+
+    # Assert
+    result.assert_exit(0)
+    metrics = read_json(output_dir / "diff.json")["metrics"]
+    wall, work = metrics["trace_wall_ms"], metrics["trace_work_ms"]
+    assert wall["baseline"] == 6250
+    assert round(wall["candidate"], 3) == 3651.667
+    assert work["candidate"] == 7460
+    wall_paired, work_paired = wall["paired_interval"], work["paired_interval"]
+    assert (wall_paired["method"], wall_paired["pairs"]) == ("paired_t", 3)
+    assert round(wall_paired["mean_difference"], 2) == -2598.33
+    assert round(wall_paired["low"], 1) == -3197.4
+    assert round(wall_paired["high"], 1) == -1999.3
+    assert round(work_paired["low"], 1) == 458.5
+    assert round(work_paired["high"], 1) == 1961.5
+    # Wall time shrinks and work grows: the ratios sit on opposite sides of 1.
+    assert wall["paired_ratio"]["high"] < 1 < work["paired_ratio"]["low"]
+    assert wall["interval"]["method"] == "welch"
+
+    html = inspect_static_html(output_dir / "diff.html")
+    assert "trace wall ms" in html.text
+    assert "Change (95% interval)" in html.text
 
 
 def test_diff_is_deterministic_and_protects_inputs(

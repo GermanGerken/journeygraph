@@ -11,6 +11,7 @@ from journeygraph.analytics.compare import (
     compare_analyses,
     newcombe_interval,
     paired_interval,
+    paired_ratio,
     student_t_quantile,
     welch_interval,
 )
@@ -190,6 +191,9 @@ def test_changes_respect_min_support_and_missing_values() -> None:
         "candidate": None,
         "delta": None,
         "relative_delta": None,
+        "interval": None,
+        "paired_interval": None,
+        "paired_ratio": None,
     }
     assert _kinds(compare_analyses(baseline, candidate, min_support=1))[0][0] == (
         "success_rate_change"
@@ -287,6 +291,9 @@ def test_cohorts_report_union_sides_and_deltas() -> None:
         "mean_score": None,
         "score_std": None,
         "score_present": 0,
+        "cost_complete": False,
+        "trace_wall_ms": None,
+        "trace_work_ms": None,
     }
     assert common["known_success_rate_delta"] == 0.25
     assert common["mean_events_per_trace_delta"] == 5.0
@@ -545,3 +552,134 @@ def test_paired_interval_needs_two_pairs_that_differ() -> None:
     assert paired_interval([0.1]) is None
     assert paired_interval([0.2, 0.2, 0.2]) is None
     assert paired_interval([0.0, 0.3])["low"] == -1.0  # type: ignore[index]  # clipped
+
+
+def test_intervals_for_durations_are_not_clipped() -> None:
+    # Arrange: millisecond values far outside the score range [-1, 1].
+    # Act
+    welch = welch_interval((1000.0, 100.0, 5), (1500.0, 100.0, 5), bounds=None)
+    paired = paired_interval([400.0, 500.0, 600.0], bounds=None)
+
+    # Assert
+    assert welch is not None and paired is not None
+    assert float(welch["low"]) > 1.0  # type: ignore[arg-type]
+    assert paired["mean_difference"] == 500.0
+    assert float(paired["high"]) > 600.0  # type: ignore[arg-type]
+
+
+def test_paired_ratio_is_the_geometric_mean_of_cohort_ratios() -> None:
+    # Arrange: ratios 2, 4, and 1.5 -> geometric mean 12 ** (1/3) = 2.28943; the interval is a
+    # t-interval on the logarithms (df 2, t = 4.3027) mapped back: 0.6543 to 8.0107.
+    pairs = [(100.0, 200.0), (50.0, 200.0), (10.0, 15.0)]
+
+    # Act
+    ratio = paired_ratio(pairs)
+
+    # Assert
+    assert ratio is not None
+    assert (ratio["method"], ratio["pairs"], ratio["df"]) == ("paired_log_t", 3, 2)
+    assert ratio["ratio"] == pytest.approx(12 ** (1 / 3))
+    assert ratio["low"] == pytest.approx(0.6543, abs=1e-4)
+    assert ratio["high"] == pytest.approx(8.0107, abs=1e-4)
+
+
+@pytest.mark.parametrize(
+    "pairs",
+    [
+        [(100.0, 200.0)],
+        [(100.0, 200.0), (0.0, 50.0)],
+        [(100.0, 150.0), (10.0, 15.0)],
+    ],
+)
+def test_paired_ratio_needs_two_positive_pairs_that_differ(
+    pairs: list[tuple[float, float]],
+) -> None:
+    assert paired_ratio(pairs) is None
+
+
+def _with_trace_metrics(
+    item: dict[str, object],
+    wall: tuple[float, float | None, int],
+    *,
+    cost: tuple[float | None, float | None, int, int] = (None, None, 0, 0),
+) -> dict[str, object]:
+    """Attach analysis 1.5 trace_metrics.
+
+    ``wall`` is (mean, std, count) and is reused for work; ``cost`` is (mean, std, count, missing).
+    """
+
+    def summary(mean: float | None, std: float | None, count: int, missing: int = 0) -> object:
+        return {"count": count, "missing_count": missing, "mean": mean, "std": std}
+
+    item["trace_metrics"] = {
+        "scope": "traces",
+        "wall_ms": summary(*wall),
+        "work_ms": summary(*wall),
+        "cost_usd": summary(*cost),
+    }
+    return item
+
+
+def test_diff_reports_paired_wall_time_and_ratio_over_common_cohorts() -> None:
+    # Arrange: cohorts a, b, c get slower by 100, 200, 600 ms on wall time (2 traces each);
+    # "gone" exists only in the baseline and does not pair.
+    def side(walls: dict[str, float], mean: float) -> dict[str, object]:
+        cohorts = [
+            _with_trace_metrics(_cohort(name, 2, 2, 0), (wall, 10.0, 2))
+            for name, wall in walls.items()
+        ]
+        return _with_trace_metrics(_report(6, 6, 0, [], cohorts=cohorts), (mean, 100.0, 6))
+
+    baseline = side({"a": 1000.0, "b": 2000.0, "c": 3000.0, "gone": 50.0}, 2000.0)
+    candidate = side({"a": 1100.0, "b": 2200.0, "c": 3600.0}, 2300.0)
+
+    # Act
+    metrics = compare_analyses(baseline, candidate)["metrics"]
+    wall = metrics["trace_wall_ms"]  # type: ignore[index]
+
+    # Assert: differences 100, 200, 600 -> mean 300, sd sqrt(70000) = 264.575, df 2;
+    # ratios 1.1, 1.1, 1.2 -> geometric mean (1.1 * 1.1 * 1.2) ** (1/3) = 1.13277.
+    assert (wall["baseline"], wall["candidate"], wall["delta"]) == (2000.0, 2300.0, 300.0)
+    paired = wall["paired_interval"]
+    assert (paired["pairs"], paired["mean_difference"]) == (3, 300.0)
+    margin = 4.3027 * 70000**0.5 / 3**0.5
+    assert paired["low"] == pytest.approx(300 - margin, abs=0.1)
+    assert paired["high"] == pytest.approx(300 + margin, abs=0.1)
+    assert wall["paired_ratio"]["ratio"] == pytest.approx((1.1 * 1.1 * 1.2) ** (1 / 3))
+    assert wall["interval"]["method"] == "welch"
+    assert wall["interval"]["high"] > 1.0
+    # Without supplied costs the cost intervals stay null.
+    cost = metrics["mean_cost_per_trace"]  # type: ignore[index]
+    assert (cost["interval"], cost["paired_interval"], cost["paired_ratio"]) == (None, None, None)
+
+
+def test_cost_intervals_need_a_cost_on_every_trace() -> None:
+    # Arrange: cost is supplied on 4 of 6 baseline traces, so the per-trace mean is not the
+    # reported mean cost per trace; cohort a is complete on both sides, cohort b is not.
+    def side(total: float, missing: int, cohort_b_missing: int) -> dict[str, object]:
+        cohorts = [
+            _with_trace_metrics(
+                _cohort("a", 3, 3, 0, cost=(3, total / 2)),
+                (1.0, 0.1, 3),
+                cost=(total / 6, 0.01, 3, 0),
+            ),
+            _with_trace_metrics(
+                _cohort("b", 3, 3, 0, cost=(3, total / 2)),
+                (1.0, 0.1, 3),
+                cost=(total / 6, 0.01, 3 - cohort_b_missing, cohort_b_missing),
+            ),
+        ]
+        report = _report(6, 6, 0, [], cost=(6, total), cohorts=cohorts)
+        cost = (total / 6, 0.02, 6 - missing, missing)
+        return _with_trace_metrics(report, (1.0, 0.1, 6), cost=cost)
+
+    # Act
+    incomplete = compare_analyses(side(0.6, 2, 1), side(0.9, 0, 0))["metrics"]
+    complete = compare_analyses(side(0.6, 0, 0), side(0.9, 0, 0))["metrics"]
+
+    # Assert
+    assert incomplete["mean_cost_per_trace"]["interval"] is None  # type: ignore[index]
+    assert incomplete["mean_cost_per_trace"]["paired_interval"] is None  # type: ignore[index]
+    assert complete["mean_cost_per_trace"]["interval"]["method"] == "welch"  # type: ignore[index]
+    # Both cohorts move by the same 0.05, so the paired interval has no spread.
+    assert complete["mean_cost_per_trace"]["paired_interval"] is None  # type: ignore[index]
