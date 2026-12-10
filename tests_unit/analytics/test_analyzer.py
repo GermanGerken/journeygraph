@@ -482,10 +482,14 @@ def test_trace_work_subtracts_child_time_inside_its_parent() -> None:
     #   retry 1000 -> work 3500 (the plain sum would be 5300); wall 0..3500 = 3500.
     # "causal": plan 0..100 is the parent of a 100..1100 but does not contain it, so nothing is
     # subtracted: work 100 + 1000 = 1100.
+    # "parallel": step 0..3000 runs two tool calls at once, 500..2500 and 600..2600. Their union
+    # (2100), not their sum (4000), is subtracted: self time 900, work 900 + 2000 + 2000 = 4900.
     steps = {
         "nested": (("agent", 0, 3000, None), ("tool", 1000, 1000, "agent"),
                    ("lookup", 1200, 300, "tool"), ("retry", 2500, 1000, "agent")),
         "causal": (("plan", 0, 100, None), ("a", 100, 1000, "plan")),
+        "parallel": (("step", 0, 3000, None), ("tool_a", 500, 2000, "step"),
+                     ("tool_b", 600, 2000, "step")),
     }  # fmt: skip
     records = [
         _timed_record(index, trace_id, step, start, duration, None, parent)
@@ -504,3 +508,5 @@ def test_trace_work_subtracts_child_time_inside_its_parent() -> None:
     assert cohorts["nested"]["wall_ms"]["mean"] == 3500
     assert cohorts["causal"]["work_ms"]["mean"] == 1100
     assert cohorts["causal"]["wall_ms"]["mean"] == 1100
+    assert cohorts["parallel"]["work_ms"]["mean"] == 4900
+    assert cohorts["parallel"]["wall_ms"]["mean"] == 3000
