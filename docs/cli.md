@@ -282,8 +282,12 @@ Duration and cost get the same intervals, from one value per trace:
 - `metrics.trace_wall_ms`: mean wall time per trace, from the first event start to the last event
   end. Parallel events (for example tool calls that run at once) count once, so this is the time
   a user or a CI budget waits for.
-- `metrics.trace_work_ms`: mean summed event duration per trace ("work done"). Parallel events
-  each count, so with parallel tool calls work can grow while wall time shrinks.
+- `metrics.trace_work_ms`: mean work done per trace, the summed self time of its events. An
+  event's self time is its duration minus the time its child events (those naming it as
+  `parent_step_id`) run inside it, so an agent span that wraps its tool spans, as in OpenTelemetry
+  traces, is not counted twice, while a planning step that only precedes its children keeps its
+  whole duration. Parallel events each count, so with parallel tool calls work can grow while wall
+  time shrinks.
 - `metrics.mean_cost_per_trace`: mean supplied cost per trace. Its intervals need a cost on every
   trace; otherwise they are `null`.
 
@@ -291,6 +295,8 @@ Each has `interval` (Welch), `paired_interval` (over the named cohorts on both s
 cohort's mean), and `paired_ratio`: the typical candidate/baseline ratio (geometric mean of the
 per-cohort ratios, with a paired t-interval on their logarithms), so 1.41 reads as 41% more. These
 bounds are not clipped. `duration_p50_ms` and `duration_p95_ms` stay percentiles over events.
+`diff.html` names the number of cohorts behind each paired interval and flags one over fewer than
+3: with 2 pairs the interval rests on one degree of freedom.
 
 Cohorts group traces by the metadata key `--cohort-key` (default `cohort`), so
 `--cohort-key workflow` compares each task or workflow on its own. For each cohort value the
