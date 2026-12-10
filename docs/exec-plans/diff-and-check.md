@@ -224,13 +224,18 @@ intervals only for the mean score.
   `metrics` stay as they are.
 - **Wall time is the main duration.** `wall_ms` runs from the earliest event start to the latest
   event end. It is what a user or a CI budget waits for and stays right when tool calls run in
-  parallel, where summing event durations counts overlaps twice. The sum is kept as `work_ms`,
-  a separate "work done" number. On a reader's test set of 16 traces (4 tool calls one after
+  parallel, where summing event durations counts overlaps twice. Work done is kept as
+  `work_ms`, the summed self time of events: a child running inside its parent is subtracted from
+  the parent, so OpenTelemetry spans that wrap their tool spans count once (found by the same
+  reader: a 1000 ms child in a 3000 ms parent summed to 4000), while a parent that only precedes
+  its children keeps its duration. On a reader's test set of 16 traces (4 tool calls one after
   another or at once, 2 vCPU sandboxes), parallel calls cut wall time by 12% while work grew by
   11%; event-level p50 read +62%.
 - **Mean with Welch and paired t-intervals**, as for the score, without clipping. A paired ratio
   (geometric mean of per-cohort ratios, t-interval on logs) reads as a percentage.
 - **Cost intervals need a cost on every trace**, so that the per-trace mean is the reported
   `mean_cost_per_trace`; cost pairs need complete cohorts on both sides.
+- **Few pairs.** A paired interval over 2 cohorts rests on one degree of freedom; `diff.html` names
+  the cohort count and flags intervals over fewer than 3.
 - **Not in this change:** a median with a bootstrap interval, notable-change kinds and `check`
   rules on wall time, and per-cohort duration columns in `diff.html`.

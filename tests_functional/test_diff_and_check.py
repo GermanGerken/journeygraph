@@ -171,6 +171,8 @@ def test_diff_reports_mean_score_changes_that_outcomes_hide(
 
     html = inspect_static_html(output_dir / "diff.html")
     assert "Candidate mean score" in html.text
+    # The paired score interval rests on 2 workflows, which the report flags.
+    assert "paired over 2 cohorts, too few to rely on" in html.text
 
 
 def test_diff_separates_wall_time_from_summed_duration_for_parallel_calls(
@@ -217,6 +219,8 @@ def test_diff_separates_wall_time_from_summed_duration_for_parallel_calls(
     html = inspect_static_html(output_dir / "diff.html")
     assert "trace wall ms" in html.text
     assert "Change (95% interval)" in html.text
+    assert "paired over 3 cohorts" in html.text
+    assert "too few to rely on" not in html.text
 
 
 def test_diff_is_deterministic_and_protects_inputs(

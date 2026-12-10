@@ -110,15 +110,55 @@ def _wall_ms(events: Sequence[EventLike]) -> Decimal | None:
 
     if not events:
         return None
-    start = min(event.sort_key[0] for event in events)
-    end = max(Decimal(event.sort_key[0]) + event.duration_ms * _NS_PER_MS for event in events)
-    return (end - Decimal(start)) / _NS_PER_MS
+    spans = [_span(event) for event in events]
+    return (max(end for _, end in spans) - min(start for start, _ in spans)) / _NS_PER_MS
+
+
+def _span(event: EventLike) -> tuple[Decimal, Decimal]:
+    start = Decimal(event.sort_key[0])
+    return start, start + event.duration_ms * _NS_PER_MS
+
+
+def _covered(intervals: Iterable[tuple[Decimal, Decimal]]) -> Decimal:
+    """Return the total length of the union of ``intervals``."""
+
+    total, reach = Decimal(0), None
+    for start, end in sorted(intervals):
+        if reach is None or start > reach:
+            total += end - start
+            reach = end
+        elif end > reach:
+            total += end - reach
+            reach = end
+    return total
 
 
 def _work_ms(events: Sequence[EventLike]) -> Decimal | None:
-    """Return the summed event duration of a trace (work done, overlaps counted each time)."""
+    """Return the work done in a trace: the summed self time of its events.
 
-    return sum((event.duration_ms for event in events), Decimal(0)) if events else None
+    An event's self time is its duration minus the time its child events (those naming it as
+    ``parent_step_id``) run inside it. A span that wraps its tool spans, as in OpenTelemetry
+    traces, therefore counts once; a parent that only precedes its children, as a planning
+    step often does, keeps its whole duration. Parallel events each count, so work can exceed
+    wall time.
+    """
+
+    if not events:
+        return None
+    children: dict[str, list[EventLike]] = defaultdict(list)
+    for event in events:
+        if event.parent_step_id is not None:
+            children[event.parent_step_id].append(event)
+    total = Decimal(0)
+    for event in events:
+        start, end = _span(event)
+        inside = (
+            (max(child_start, start), min(child_end, end))
+            for child_start, child_end in map(_span, children.get(event.step_id, ()))
+            if child_start < end and child_end > start
+        )
+        total += max(Decimal(0), end - start - _covered(inside))
+    return total / _NS_PER_MS
 
 
 def _trace_cost(events: Sequence[EventLike]) -> Decimal | None:

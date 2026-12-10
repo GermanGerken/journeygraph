@@ -12,12 +12,13 @@ changes may occur in minor versions, but they must be called out with migration 
 
 - `diff` reports duration and cost changes with 95% intervals, as it already did for the mean
   score. `metrics.trace_wall_ms` is the mean wall time per trace (first event start to last
-  event end, so parallel tool calls count once) and `metrics.trace_work_ms` the mean summed
-  event duration; with parallel calls the two can move in opposite directions. Both, and
+  event end, so parallel tool calls count once) and `metrics.trace_work_ms` the mean work done
+  (summed self time of events, so a span wrapping its tool spans counts once); with parallel calls the two can move in opposite directions. Both, and
   `mean_cost_per_trace`, get a Welch interval, a paired interval over the cohorts on both sides,
-  and a paired ratio (1.41 reads as 41% more). `diff.html` shows the interval for every metric.
+  and a paired ratio (1.41 reads as 41% more). `diff.html` shows the interval for every metric,
+  names the cohorts behind a paired interval, and flags one over fewer than 3.
   `diff.json` is now schema 1.4 ([#80](https://github.com/GermanGerken/journeygraph/issues/80)).
-- `analysis.json` 1.5 adds `trace_metrics`: per-trace wall time, summed duration, and cost, with
+- `analysis.json` 1.5 adds `trace_metrics`: per-trace wall time, work done, and cost, with
   mean and standard deviation, overall and per cohort, so stored analyses can be compared.
 
 ### Changed

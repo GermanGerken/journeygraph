@@ -505,7 +505,7 @@
       }
     },
     "traceMetrics": {
-      "description": "One value per trace. wall_ms is the latest event end minus the earliest event start, so overlapping (parallel) events count once; work_ms is the summed event duration; cost_usd is the summed event cost, missing for a trace with no cost.",
+      "description": "One value per trace. wall_ms is the latest event end minus the earliest event start, so overlapping (parallel) events count once; work_ms is the summed self time of its events (each event's duration minus the time its child events run inside it), so a span that wraps its tool spans counts once and parallel events each count; cost_usd is the summed event cost, missing for a trace with no cost.",
       "type": "object",
       "additionalProperties": false,
       "required": ["scope", "wall_ms", "work_ms", "cost_usd"],
