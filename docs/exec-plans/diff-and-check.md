@@ -8,7 +8,8 @@ not change ingestion, normalization, identities, or the privacy boundary.
 
 Status: **implemented and merged in #28; released in 0.2.0.** Amended by #51 (cohorts) and
 #52 (evaluation score), released in 0.6.0, and by #57 (score intervals and score rules),
-released in 0.7.0. Approved by the owner on 2026-11-08 as part of the product roadmap.
+released in 0.7.0, and by #80 (duration and cost intervals), released in 0.8.0. Approved by
+the owner on 2026-11-08 as part of the product roadmap.
 
 ## Purpose and observable outcome
 
@@ -214,10 +215,10 @@ uncertainty next to it: in the three-task harness ablation the mean score moved 
 
 ## Amendment: duration and cost intervals (analysis 1.5, diff 1.4)
 
-Added on 2026-12-09 for [#80](https://github.com/GermanGerken/journeygraph/issues/80). A reader
-timing sandbox runs found that the first run was about 25% slower, and computed a paired interval
-on duration by hand: +5.45 s (3.4 to 7.5 s) paired, -17.0 to +28.0 s unpaired. `diff` had
-intervals only for the mean score.
+Added on 2026-12-09 for [#80](https://github.com/GermanGerken/journeygraph/issues/80) in #81 and
+#82; released in 0.8.0. A reader timing sandbox runs found that the first run was about 25%
+slower, and computed a paired interval on duration by hand: +5.45 s (3.4 to 7.5 s) paired, -17.0
+to +28.0 s unpaired. `diff` had intervals only for the mean score.
 
 - **Per-trace values in the payload.** `trace_metrics` holds one value per trace, overall and per
   cohort, with `std`, so stored `analysis.json` files still compare with intervals. Event-level
