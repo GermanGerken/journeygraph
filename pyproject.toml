@@ -43,19 +43,19 @@ dependencies = []
 parquet = ["pyarrow>=25.0.0,<27"]
 dev = [
   "bandit>=1.8,<2",
-  "build>=1.5,<2",
+  "build>=1.6.1,<2",
   "detect-secrets>=1.5,<2",
-  "hypothesis>=6.158,<7",
+  "hypothesis>=6.170.33,<7",
   "jsonschema>=4.26,<5",
-  "mypy>=2.3,<3",
+  "mypy>=2.4.1,<3",
   "opentelemetry-proto>=1.45.2,<2",
   "pip-audit>=2.10,<3",
-  "pytest>=9.1,<10",
+  "pytest>=9.2.0,<10",
   "pytest-cov>=7.1,<8",
-  "ruff>=0.15,<1",
+  "ruff>=0.17.6,<1",
   "twine>=6.2,<8",
 ]
-mutation = ["mutmut>=3.6,<4"]
+mutation = ["mutmut>=3.10.0,<4"]
 
 [project.scripts]
 journeygraph = "journeygraph.cli:main"
