@@ -2,7 +2,7 @@
 
 Status: **implemented and merged in #50** (2026-12-03); owner chose option A for all three
 decisions. Released in 0.6.0. Amended by #59 (one tool call per agent step), released in
-0.7.0.
+0.7.0, and by #69 (identical exported copies), released in 0.8.0.
 
 ## Purpose and observable outcome
 
@@ -164,7 +164,7 @@ check on the PLE dev trajectories above.
 
 ## Amendment: identical exported copies
 
-Added on 2026-12-08. Pointing `journeygraph diff` at two PLE kit run folders failed with
+Added on 2026-12-08 in #69; released in 0.8.0. Pointing `journeygraph diff` at two PLE kit run folders failed with
 `duplicate_atif_trace`: the kit's `eval/run.py` copies each trial's trajectory to
 `runs/<run>/artifacts/<task>/trajectory.json`, and the directory import reads both files. On
 ten real trials the copies were byte-identical to the originals. Users had to know to pass

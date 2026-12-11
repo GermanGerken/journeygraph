@@ -8,7 +8,7 @@ defense against deliberately resource-exhausting input.
 
 | Version | Support |
 | --- | --- |
-| `0.7.0` (latest alpha) | Best-effort security fixes |
+| `0.8.0` (latest alpha) | Best-effort security fixes |
 | Earlier releases and untagged commits | Not supported |
 
 Security fixes are developed on the default `main` branch; any next supported release will be a
