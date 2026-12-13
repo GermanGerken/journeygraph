@@ -13,7 +13,9 @@ changes may occur in minor versions, but they must be called out with migration 
 - `diff.html` leads with the best-calibrated interval. For duration and cost over cohorts on
   both sides, the paired ratio now comes first and the paired difference after it; for the mean
   score, the paired interval comes before the Welch interval, which is now labelled unpaired.
-  The Welch fallback in the metrics table is labelled unpaired too. `diff.json` is unchanged.
+  The Welch fallback in the metrics table is labelled unpaired too. When cohorts have fewer
+  than 3 traces on a side (median), the paired difference stays first and the ratio follows it.
+  `diff.json` is unchanged.
 
 ## [0.8.0] - 2026-12-11
 

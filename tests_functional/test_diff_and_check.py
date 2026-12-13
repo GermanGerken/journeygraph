@@ -230,9 +230,10 @@ def test_diff_separates_wall_time_from_summed_duration_for_parallel_calls(
     assert "Change (95% interval)" in html.text
     assert "paired over 3 cohorts" in html.text
     assert "too few to rely on" not in html.text
-    # For durations over cohorts on both sides the ratio leads, ahead of the paired difference.
+    # Two runs per task are fewer than the ratio needs, so the paired difference leads it.
     assert re.search(
-        r"ratio \d\.\d\d \(\d\.\d\d to \d\.\d\d, paired over 3 cohorts\); change [+-]",
+        r"[+-][\d,.]+ \([+-][\d,.]+ to [+-][\d,.]+, paired over 3 cohorts\); "
+        r"ratio \d\.\d\d \(\d\.\d\d to \d\.\d\d, paired over 3 cohorts\)",
         html.text,
     )
 

@@ -300,10 +300,14 @@ bounds are not clipped. `duration_p50_ms` and `duration_p95_ms` stay percentiles
 
 Which interval `diff.html` shows first:
 
-- Duration and cost with cohorts on both sides: the paired ratio, then the change with its paired
-  interval. Per-task costs and durations are often very unequal, and a few expensive tasks can
-  make the t-interval on their differences too narrow; the interval on log ratios is much less
-  affected.
+- Duration and cost with cohorts on both sides and at least 3 traces per cohort (median, on each
+  side): the paired ratio, then the change with its paired interval. Per-task costs and durations
+  are often very unequal, and a few expensive tasks can make the t-interval on their differences
+  too narrow; the interval on log ratios is much less affected.
+- Duration and cost with cohorts on both sides and fewer traces per cohort: the change with its
+  paired interval, then the paired ratio. The ratio is taken over per-cohort means, and the mean
+  of logs of noisy one- or two-run means drifts away from the log of the ratio over many runs
+  when the change is large. A difference of means is linear, so it has no such drift.
 - Mean score with cohorts on both sides: the paired interval, then the Welch interval labelled
   unpaired. When both runs cover the same tasks, the Welch interval counts the spread between
   tasks as noise, so it is much wider and rarely shows a real change.
