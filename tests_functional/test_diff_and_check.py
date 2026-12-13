@@ -230,10 +230,10 @@ def test_diff_separates_wall_time_from_summed_duration_for_parallel_calls(
     assert "Change (95% interval)" in html.text
     assert "paired over 3 cohorts" in html.text
     assert "too few to rely on" not in html.text
-    # Two runs per task are fewer than the ratio needs, so the paired difference leads it.
+    # The ratio leads; two runs per task are fewer than 3, so it carries the drift flag.
     assert re.search(
-        r"[+-][\d,.]+ \([+-][\d,.]+ to [+-][\d,.]+, paired over 3 cohorts\); "
-        r"ratio \d\.\d\d \(\d\.\d\d to \d\.\d\d, paired over 3 cohorts\)",
+        r"ratio \d\.\d\d \(\d\.\d\d to \d\.\d\d, paired over 3 cohorts, fewer than 3 "
+        r"traces per cohort, can drift for large changes\); change [+-]",
         html.text,
     )
 

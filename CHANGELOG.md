@@ -14,8 +14,8 @@ changes may occur in minor versions, but they must be called out with migration 
   both sides, the paired ratio now comes first and the paired difference after it; for the mean
   score, the paired interval comes before the Welch interval, which is now labelled unpaired.
   The Welch fallback in the metrics table is labelled unpaired too. When cohorts have fewer
-  than 3 traces on a side (median), the paired difference stays first and the ratio follows it.
-  `diff.json` is unchanged.
+  than 3 traces on a side (median), the ratio keeps its place and is labelled as one that can
+  drift for large changes. `diff.json` is unchanged.
 
 ## [0.8.0] - 2026-12-11
 
