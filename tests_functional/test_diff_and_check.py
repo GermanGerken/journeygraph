@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from pathlib import Path
 
@@ -61,6 +62,10 @@ def test_diff_reports_hand_computed_release_changes(
     html = inspect_static_html(output_dir / "diff.html")
     assert "Notable changes" in html.text
     assert "tool:rerank is new" in html.text
+    # Without cohorts on both sides nothing is paired, so the report names the Welch interval as
+    # unpaired and shows no ratio.
+    assert "Welch, unpaired" in html.text
+    assert not re.search(r"paired over \d+ cohorts", html.text)
 
 
 def test_diff_compares_cohorts_by_metadata_key(
@@ -173,6 +178,10 @@ def test_diff_reports_mean_score_changes_that_outcomes_hide(
     assert "Candidate mean score" in html.text
     # The paired score interval rests on 2 workflows, which the report flags.
     assert "paired over 2 cohorts, too few to rely on" in html.text
+    # With the same workflows on both sides the paired interval leads and the unpaired Welch
+    # interval, which counts the spread between workflows as noise, comes after it.
+    paired_at = html.text.index("paired over 2 cohorts, too few to rely on: -0.150")
+    assert paired_at < html.text.index("95% Welch interval, unpaired")
 
 
 def test_diff_separates_wall_time_from_summed_duration_for_parallel_calls(
@@ -221,6 +230,11 @@ def test_diff_separates_wall_time_from_summed_duration_for_parallel_calls(
     assert "Change (95% interval)" in html.text
     assert "paired over 3 cohorts" in html.text
     assert "too few to rely on" not in html.text
+    # For durations over cohorts on both sides the ratio leads, ahead of the paired difference.
+    assert re.search(
+        r"ratio \d\.\d\d \(\d\.\d\d to \d\.\d\d, paired over 3 cohorts\); change [+-]",
+        html.text,
+    )
 
 
 def test_diff_is_deterministic_and_protects_inputs(
