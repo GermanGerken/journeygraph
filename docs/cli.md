@@ -298,6 +298,19 @@ bounds are not clipped. `duration_p50_ms` and `duration_p95_ms` stay percentiles
 `diff.html` names the number of cohorts behind each paired interval and flags one over fewer than
 3: with 2 pairs the interval rests on one degree of freedom.
 
+Which interval `diff.html` shows first:
+
+- Duration and cost with cohorts on both sides: the paired ratio, then the change with its paired
+  interval. Per-task costs and durations are often very unequal, and a few expensive tasks can
+  make the t-interval on their differences too narrow; the interval on log ratios is much less
+  affected.
+- Mean score with cohorts on both sides: the paired interval, then the Welch interval labelled
+  unpaired. When both runs cover the same tasks, the Welch interval counts the spread between
+  tasks as noise, so it is much wider and rarely shows a real change.
+- Without cohorts on both sides: the Welch interval, labelled unpaired.
+
+`diff.json` keeps all three intervals unchanged.
+
 Cohorts group traces by the metadata key `--cohort-key` (default `cohort`), so
 `--cohort-key workflow` compares each task or workflow on its own. For each cohort value the
 `cohorts` section reports the status (added, removed, common) and, per side, trace count,
