@@ -40,6 +40,8 @@ changes may occur in minor versions, but they must be called out with migration 
 
 ### Fixed
 
+- Show the subcommand's usage when `analyze`, `diff`, or `check` receives an invalid
+  `--outcome` filter.
 - The ATIF importer accepts a PLE competition kit run folder as a whole. The kit copies each
   trajectory to the run's `artifacts/`, which made the directory a `duplicate_atif_trace`
   error. Byte-identical trajectory files are now imported once, from the Harbor trial
