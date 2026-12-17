@@ -11,6 +11,7 @@ import math
 import statistics
 from collections.abc import Callable, Mapping, Sequence
 
+from ._numbers import format_decimal
 from ._payload import as_int, as_items, as_mapping
 from .findings import DEFAULT_MIN_SUPPORT, wilson_bounds
 
@@ -74,6 +75,13 @@ def _clip(value: float, bounds: Bounds) -> float | None:
 
 def _percent(value: float | None) -> str:
     return "n/a" if value is None else f"{value:.0%}"
+
+
+def _decimal(value: object) -> str:
+    """Format a metric value for a change statement, or a dash when it is missing."""
+
+    number = _number(value)
+    return "—" if number is None else format_decimal(number)
 
 
 def _score(value: float | None) -> str:
@@ -716,8 +724,8 @@ def _cohort_changes(diff: Mapping[str, object], min_support: int) -> list[dict[s
                     name,
                     relative,
                     f"In cohort {name}, mean supplied cost per trace moved from "
-                    f"{base.get('mean_cost_per_trace'):g} to "
-                    f"{cand.get('mean_cost_per_trace'):g} ({relative:+.0%}).",
+                    f"{_decimal(base.get('mean_cost_per_trace'))} to "
+                    f"{_decimal(cand.get('mean_cost_per_trace'))} ({relative:+.0%}).",
                 )
             )
     return changes
@@ -891,8 +899,8 @@ def _changes(diff: Mapping[str, object], min_support: int) -> list[dict[str, obj
                     name,
                     describe,
                     relative,
-                    f"{describe} moved from {metric.get('baseline'):g} to "
-                    f"{metric.get('candidate'):g} ({relative:+.0%}).",
+                    f"{describe} moved from {_decimal(metric.get('baseline'))} to "
+                    f"{_decimal(metric.get('candidate'))} ({relative:+.0%}).",
                 )
             )
 

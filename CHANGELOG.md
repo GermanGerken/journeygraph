@@ -19,6 +19,9 @@ changes may occur in minor versions, but they must be called out with migration 
 - `diff.html` shows metric values and changes with four significant digits and no exponent
   notation: 1.275 rather than 1.27535, and 1,020,891 rather than 1.02089e+06. Values of 1,000
   or more are shown to the unit. `diff.json` keeps the full values.
+- Change statements in `diff.json`, `diff.html` ("Notable changes") and the `diff` command output
+  write cost and duration values the same way: "Event p95 duration (ms) moved from 1,020,891 to
+  649,491" rather than "from 1.02089e+06 to 649491". The values in `diff.json` are unchanged.
 
 ## [0.8.0] - 2026-12-11
 
