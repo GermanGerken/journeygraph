@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from html import escape
-from math import floor, isfinite, log10
 
+from journeygraph.analytics._numbers import format_decimal
 from journeygraph.analytics._payload import as_items, as_mapping
 from journeygraph.reporting._format import format_percent, render_table
 from journeygraph.reporting.serialize import serialize_embedded_analysis
@@ -17,26 +17,10 @@ def _points(value: object) -> str:
     return f"{value * 100:+.0f} pp"
 
 
-def _decimal(value: float, sign: bool = False) -> str:
-    """Format a number for reading: four significant digits, never exponent notation.
-
-    Whole numbers and values of 1,000 or more are shown to the unit with thousands separators
-    (1,020,891 rather than 1.02089e+06); smaller values keep four significant digits (1.275).
-    """
-
-    plus = "+" if sign else ""
-    if isinstance(value, int) or not isfinite(value) or abs(value) >= 1000:
-        return f"{value:{plus},.0f}" if isfinite(value) else str(value)
-    if value == 0 or abs(value) >= 1e-4:
-        return f"{value:{plus},.4g}"
-    places = 3 - floor(log10(abs(value)))
-    return f"{value:{plus}.{places}f}".rstrip("0")
-
-
 def _number(value: object) -> str:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return "—"
-    return _decimal(value)
+    return format_decimal(value)
 
 
 def _relative(value: object) -> str:
@@ -149,9 +133,9 @@ def _metric_change(values: Mapping[str, object], few_runs: bool = False) -> str:
     bounds, label = (paired, _paired_label(paired)) if paired else (welch, "Welch, unpaired")
     low, high = bounds.get("low"), bounds.get("high")
     change = (
-        f"{_decimal(delta, True)} ({_decimal(low, True)} to {_decimal(high, True)}, {label})"
+        f"{format_decimal(delta, True)} ({format_decimal(low, True)} to {format_decimal(high, True)}, {label})"
         if isinstance(low, (int, float)) and isinstance(high, (int, float))
-        else _decimal(delta, True)
+        else format_decimal(delta, True)
     )
     ratio = as_mapping(values.get("paired_ratio"))
     middle, ratio_low, ratio_high = ratio.get("ratio"), ratio.get("low"), ratio.get("high")

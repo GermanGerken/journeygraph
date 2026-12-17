@@ -683,3 +683,18 @@ def test_cost_intervals_need_a_cost_on_every_trace() -> None:
     assert complete["mean_cost_per_trace"]["interval"]["method"] == "welch"  # type: ignore[index]
     # Both cohorts move by the same 0.05, so the paired interval has no spread.
     assert complete["mean_cost_per_trace"]["paired_interval"] is None  # type: ignore[index]
+
+
+def test_change_statements_write_large_values_without_exponents() -> None:
+    # Arrange: event p95 durations in milliseconds, as real agent runs produce them.
+    baseline = _report(10, 8, 2, [_node("a", 10, 10)], cost=(10, 12.7535), p95=1020890.7)
+    candidate = _report(10, 8, 2, [_node("a", 10, 10)], cost=(10, 8.02884), p95=649491.0)
+
+    # Act
+    diff = compare_analyses(baseline, candidate)
+
+    # Assert
+    statements = [str(item["statement"]) for item in diff["changes"]]  # type: ignore[union-attr]
+    assert "Mean supplied cost per trace moved from 1.275 to 0.8029 (-37%)." in statements
+    assert "Event p95 duration (ms) moved from 1,020,891 to 649,491 (-36%)." in statements
+    assert not any("e+0" in statement for statement in statements)
