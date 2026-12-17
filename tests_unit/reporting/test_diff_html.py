@@ -88,3 +88,33 @@ def test_threshold_uses_the_median_of_named_common_cohorts() -> None:
 
     # Assert
     assert f"{FLAGGED_RATIO}; change {CHANGE}" in html
+
+
+def test_metric_values_use_four_significant_digits_without_exponents() -> None:
+    # Arrange: raw values as a real cost and wall-time comparison produces them.
+    diff = _diff([2, 2, 2], [2, 2, 2])
+    metrics = diff["metrics"]
+    assert isinstance(metrics, dict)
+    metrics["mean_cost_per_trace"] = {
+        "baseline": 1.27535,
+        "candidate": 0.802884,
+        "delta": -0.47247,
+        "paired_interval": {"low": -0.804718, "high": -0.140223, "pairs": 3},
+    }
+    metrics["trace_wall_ms"] = {
+        "baseline": 1020890.7,
+        "candidate": 649491.0,
+        "delta": -371399.7,
+        "paired_interval": {"low": -0.00002, "high": 999.96, "pairs": 3},
+    }
+
+    # Act
+    html = render_diff_html(diff)
+
+    # Assert
+    assert "<td>1.275</td><td>0.8029</td>" in html
+    assert "-0.4725 (-0.8047 to -0.1402, paired over 3 cohorts)" in html
+    assert "<td>1,020,891</td><td>649,491</td>" in html
+    assert "-371,400 (-0.00002 to +1,000, paired over 3 cohorts)" in html
+    assert "e+0" not in html
+    assert "0.802884" not in html

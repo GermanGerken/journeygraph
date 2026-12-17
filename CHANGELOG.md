@@ -16,6 +16,9 @@ changes may occur in minor versions, but they must be called out with migration 
   The Welch fallback in the metrics table is labelled unpaired too. When cohorts have fewer
   than 3 traces on a side (median), the ratio keeps its place and is labelled as one that can
   drift for large changes. `diff.json` is unchanged.
+- `diff.html` shows metric values and changes with four significant digits and no exponent
+  notation: 1.275 rather than 1.27535, and 1,020,891 rather than 1.02089e+06. Values of 1,000
+  or more are shown to the unit. `diff.json` keeps the full values.
 
 ## [0.8.0] - 2026-12-11
 
