@@ -116,5 +116,6 @@ def test_metric_values_use_four_significant_digits_without_exponents() -> None:
     assert "-0.4725 (-0.8047 to -0.1402, paired over 3 cohorts)" in html
     assert "<td>1,020,891</td><td>649,491</td>" in html
     assert "-371,400 (-0.00002 to +1,000, paired over 3 cohorts)" in html
-    assert "e+0" not in html
-    assert "0.802884" not in html
+    # The embedded diff.json keeps full values; only the rendered table cells are rounded.
+    assert "<td>0.802884</td>" not in html
+    assert "<td>1.02089e+06</td>" not in html
