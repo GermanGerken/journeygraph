@@ -190,13 +190,16 @@ Parquet layouts, whose object flattening is not documented, are not covered.
 `POST /api/v2/runs/query`
 ([LangSmith docs](https://docs.langchain.com/langsmith/smith-api/runs/query-runs)), one per
 line; request at least the selects `ID`, `TRACE_ID`, `PARENT_RUN_IDS`, `NAME`, `RUN_TYPE`,
-`STATUS`, `START_TIME`, and `END_TIME`. `id` and `trace_id` become step and trace identifiers,
+`STATUS`, `START_TIME`, and `END_TIME`, plus `PROMPT_TOKENS`, `COMPLETION_TOKENS`, and
+`TOTAL_COST` for usage, since unselected fields are not returned. `id` and `trace_id` become step and trace identifiers,
 the parent is the last element of `parent_run_ids` (absent for a root), the duration is
 `end_time - start_time` (an unfinished run is a validation error), `run_type` maps to
 operation types (`PARSER` is kept as `parser` with the unknown-type warning), `status`
-`SUCCESS`/`ERROR`/`PENDING` (or lowercase) maps to `ok`/`error`/`unset`, and `prompt_tokens`,
-`completion_tokens`, and `total_cost` become token and cost fields; in this API they cover
-only each run's own usage. Inputs, outputs, metadata, extra, tags, threads, and error text
+`SUCCESS`/`ERROR`/`PENDING` (or lowercase) maps to `ok`/`error`/`unset`, `INTERRUPTED` to
+`error`, and `CANCELLED`, a run stopped on purpose, to `unset`; `prompt_tokens`,
+`completion_tokens`, and `total_cost` become token and cost fields. They cover only each
+run's own usage unless the query sets `include_subtree_usage`, which adds children's usage to
+parent runs and would count it twice, so leave it off. Inputs, outputs, metadata, extra, tags, threads, and error text
 are not read. Bulk-export Parquet and the deprecated `list_runs` shape are not covered.
 
 **`phoenix-spans`** reads Arize Phoenix span objects in the documented REST API shape

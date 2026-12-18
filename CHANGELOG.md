@@ -10,6 +10,10 @@ changes may occur in minor versions, but they must be called out with migration 
 
 ### Fixed
 
+- The `langsmith-runs` preset maps the LangSmith run statuses `INTERRUPTED` (to `error`) and
+  `CANCELLED` (to `unset`, since the run was stopped on purpose). Before, one such run failed
+  the whole file with `invalid_status`. The preset documentation also names the selects needed
+  for tokens and cost, and warns that `include_subtree_usage` would count child usage twice.
 - The `langfuse-observations` preset no longer rejects exports that contain `EVENT`
   observations. Langfuse events have no end time, so their `end_time` is null and every such
   export failed validation; they now get duration 0. Any other observation without
