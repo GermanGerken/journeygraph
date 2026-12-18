@@ -8,6 +8,14 @@ changes may occur in minor versions, but they must be called out with migration 
 
 ## Unreleased
 
+### Fixed
+
+- The `langfuse-observations` preset no longer rejects exports that contain `EVENT`
+  observations. Langfuse events have no end time, so their `end_time` is null and every such
+  export failed validation; they now get duration 0. Any other observation without
+  `end_time` is still a validation error. Mappings can do the same with the new
+  `[duration] instant_types` list of source operation types.
+
 ### Changed
 
 - `diff.html` leads with the best-calibrated interval. For duration and cost over cohorts on

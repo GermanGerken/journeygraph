@@ -125,6 +125,7 @@ unit = "unix_ms"              # iso8601 (default), utc_naive, unix_s, unix_ms, u
 [duration]                    # a pair in the timestamp unit ...
 start = "start_time_unix_ms"
 end = "end_time_unix_ms"
+# instant_types = ["EVENT"]   # source operation types with no end: duration 0
 # ... or one field: field = "latency", unit = "s"   (ms default, s, us, ns)
 
 [constants]                   # literal values for canonical fields with no source path
@@ -146,7 +147,7 @@ environment = "resource.deployment.environment"
 | Optional fields | `parent_step_id`, `outcome`, `input_tokens`, `output_tokens`, `cost_usd`, and `score`; a missing optional path leaves the field absent. |
 | Missing values | A required field whose path is absent in a record is a `mapped_field_missing` error naming the record location and source path. |
 | Timestamps | `iso8601` passes the value through unchanged (RFC 3339 strings or timezone-aware Parquet timestamps). `utc_naive` reads `YYYY-MM-DD HH:MM:SS[.fraction]` (or with `T`) with up to nine fractional digits and no offset as UTC, and rejects values that carry an offset. Epoch units accept integers, decimal strings, and floats (by their shortest representation), convert exactly to nanoseconds, and must not need sub-nanosecond precision. |
-| Durations | `[duration] field` with `unit` other than `ms` must be numeric. `start`/`end` subtract two instants in the timestamp unit; a negative result is rejected by canonical validation. `[duration]` and `fields.duration_ms` are mutually exclusive. |
+| Durations | `[duration] field` with `unit` other than `ms` must be numeric. `start`/`end` subtract two instants in the timestamp unit; a negative result is rejected by canonical validation. `instant_types` (with `start`/`end` and a mapped `fields.operation_type`) lists source operation type values that mark a point in time: a record of such a type whose end is absent or null gets duration `0`. The type is matched before `[values.operation_type]` applies, and a missing end on any other record is still a `mapped_value_invalid` error. `[duration]` and `fields.duration_ms` are mutually exclusive. |
 | Value maps | `[values.status]`, `[values.outcome]`, and `[values.operation_type]` replace exact string or integer source values; other values pass through to canonical validation. |
 | Metadata | `[metadata]` keys are subject to the same allowlist, `--allow-metadata-key`, and permanent denylist as canonical metadata. |
 | Errors | Unknown tables or keys, wrong types, unsupported units, and incomplete coverage are usage errors (exit code `2`). Unconvertible values are `mapped_value_invalid` validation errors. Messages never echo source values. |
@@ -174,7 +175,8 @@ record shapes is claimed. Validate a representative sanitized export before rely
 ([Langfuse docs](https://langfuse.com/docs/api-and-data-platform/features/export-to-blob-storage))
 as JSON Lines. `id`, `trace_id`, and `parent_observation_id` become step, trace, and parent
 identifiers (an empty parent means a root); `start_time` is read as `utc_naive`; the duration
-is `end_time - start_time`, so an observation without `end_time` is a validation error, and
+is `end_time - start_time`; an `EVENT` observation, which has no end time in Langfuse, gets
+duration `0`, any other observation without `end_time` is a validation error, and
 `latency` is not used because its documented unit depends on the integration's creation date;
 `type` maps to operation types (`GENERATION` → `llm`, `EVENT` → `internal`, other documented
 types to the canonical type of the same name); `level` `ERROR` is `error` and every other
