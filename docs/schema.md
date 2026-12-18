@@ -304,7 +304,9 @@ The following selected attributes refine the mapping:
 | `journeygraph.cohort` | Metadata `cohort`. |
 
 Only scalar string, boolean, integer, and double `AnyValue` variants participate in these
-mappings. Array, key-value-list, and bytes variants are not imported. Scope data, span events,
+mappings. As the protobuf JSON mapping allows, `doubleValue` may be a JSON number, a decimal
+string, or the string `"NaN"`, `"Infinity"`, or `"-Infinity"` (the Collector writes non-finite
+doubles this way); a non-finite cost is ignored like any other invalid cost. Array, key-value-list, and bytes variants are not imported. Scope data, span events,
 links, dropped-count fields, and unknown attributes are ignored.
 
 Recognizing `openinference.span.kind` and selected legacy `llm.*` attributes is not a claim of

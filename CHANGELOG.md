@@ -10,6 +10,11 @@ changes may occur in minor versions, but they must be called out with migration 
 
 ### Fixed
 
+- OTLP/JSON input accepts `doubleValue` attributes encoded as strings, as the protobuf JSON
+  mapping allows: decimal strings and `"NaN"`, `"Infinity"`, and `"-Infinity"`. The
+  OpenTelemetry Collector writes non-finite doubles this way, and one such attribute, even
+  one JourneyGraph does not read, failed the whole file. The protobuf input already accepted
+  these values. A non-finite cost is ignored.
 - The `langsmith-runs` preset maps the LangSmith run statuses `INTERRUPTED` (to `error`) and
   `CANCELLED` (to `unset`, since the run was stopped on purpose). Before, one such run failed
   the whole file with `invalid_status`. The preset documentation also names the selects needed

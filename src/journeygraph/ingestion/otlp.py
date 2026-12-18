@@ -15,6 +15,10 @@ from journeygraph.ingestion._errors import format_error
 
 _TRACE_ID = re.compile(r"^[0-9A-Fa-f]{32}$")
 _SPAN_ID = re.compile(r"^[0-9A-Fa-f]{16}$")
+# The protobuf JSON mapping writes a double as a JSON number or a string: a decimal number
+# or one of the special values below (the Collector writes NaN and infinities this way).
+_JSON_NUMBER = re.compile(r"-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?")
+_SPECIAL_DOUBLES = {"NaN": float("nan"), "Infinity": float("inf"), "-Infinity": float("-inf")}
 _KIND_NAMES = {
     0: "unspecified",
     1: "internal",
@@ -115,12 +119,17 @@ def _decode_any_value(value: object, location: str) -> object:
                 "encode a signed decimal integer",
             ) from error
     if key == "doubleValue":
+        if isinstance(decoded, str):
+            if decoded in _SPECIAL_DOUBLES:
+                return _SPECIAL_DOUBLES[decoded]
+            if _JSON_NUMBER.fullmatch(decoded) is not None:
+                return float(decoded)
         if isinstance(decoded, bool) or not isinstance(decoded, (int, float)):
             raise format_error(
                 "invalid_otlp_attribute",
                 location,
                 "doubleValue is not numeric",
-                "encode a finite JSON number",
+                'encode a JSON number, a decimal string, or "NaN", "Infinity", or "-Infinity"',
             )
         return decoded
     if key == "stringValue" and not isinstance(decoded, str):
