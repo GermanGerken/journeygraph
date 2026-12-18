@@ -221,14 +221,18 @@ def _check_version(document: Mapping[str, object], location: str) -> None:
         )
 
 
-def _agent_steps(steps: Sequence[object]) -> list[Mapping[str, object]]:
+def _new_steps(steps: Sequence[object]) -> list[Mapping[str, object]]:
+    """Steps of this trajectory scope: copied context was already read where it happened."""
+
     return [
         step
         for step in steps
-        if isinstance(step, Mapping)
-        and step.get("source") == "agent"
-        and step.get("is_copied_context") is not True
+        if isinstance(step, Mapping) and step.get("is_copied_context") is not True
     ]
+
+
+def _agent_steps(steps: Sequence[object]) -> list[Mapping[str, object]]:
+    return [step for step in _new_steps(steps) if step.get("source") == "agent"]
 
 
 def _emit_trajectory(
@@ -255,13 +259,18 @@ def _emit_trajectory(
             for number, (segment, segment_location) in enumerate(continuations, start=1)
         ),
     ]
+    # Agent steps become events. Other steps are read only for the subagents their observation
+    # references, such as the summarization subagents a system step launches.
     entries = [
         (part, step)
         for part, (_, segment, _) in enumerate(segments)
-        for step in _agent_steps(_list(segment.get("steps")))
+        for step in _new_steps(_list(segment.get("steps")))
     ]
-    agent_steps = [step for _, step in entries]
-    step_times = [_parse_time_ns(step.get("timestamp")) for step in agent_steps]
+    agent_steps = [step for _, step in entries if step.get("source") == "agent"]
+    step_times = [
+        _parse_time_ns(step.get("timestamp")) if step.get("source") == "agent" else None
+        for _, step in entries
+    ]
 
     root_id = f"{prefix}agent"
     # A subagent starts strictly after the step that launched it.
@@ -327,82 +336,87 @@ def _emit_trajectory(
     ]
     referenced: list[set[str]] = [set() for _ in segments]
     last_time = root_time
+    agent_number = 0
     for index, (part, step) in enumerate(entries):
         part_prefix, _, part_location = segments[part]
-        step_location = f"{part_location}.steps[{step.get('step_id')}]"
-        step_number = step.get("step_id")
-        step_key = f"{part_prefix}step-{step_number}" if isinstance(step_number, int) else None
-        step_key = step_key or f"{part_prefix}step-i{index + 1}"
-        observed = step_times[index]
-        if builder.synthetic or observed is None:
-            step_time = builder.tick()
-        else:
-            step_time = max(observed, builder.clock_ns + 1)
-            builder.clock_ns = step_time
-        duration = _duration_ms(
-            step_time, _step_end(builder.synthetic, step_times[index + 1 :], trial, step_time)
-        )
-
-        if step_mode == "tool-call":
-            # One agent step per tool call: only a step without one is a model reply.
-            inference = not any(isinstance(call, Mapping) for call in _list(step.get("tool_calls")))
-        else:
-            # llm_call_count == 0 marks a deterministic dispatch without a model inference.
-            inference = _whole(step.get("llm_call_count")) != 0
-        tool_parent = root_id
-        if inference:
-            llm: dict[str, object] = {
-                "step_id": step_key,
-                "parent_step_id": root_id,
-                "operation_type": "llm",
-                "component": _LLM_COMPONENT,
-                "duration_ms": duration,
-                "status": "unset",
-            }
-            model = _string(step.get("model_name")) or agent_model
-            if model is not None:
-                llm["metadata"] = {"model": model}
-            metrics = _object(step.get("metrics"))
-            if (tokens := _whole(metrics.get("prompt_tokens"))) is not None:
-                llm["input_tokens"] = tokens
-            if (tokens := _whole(metrics.get("completion_tokens"))) is not None:
-                llm["output_tokens"] = tokens
-            if (cost := _decimal(metrics.get("cost_usd"))) is not None:
-                llm["cost_usd"] = cost
-            builder.add(llm, step_location, step_time)
-            tool_parent = step_key
-
         results = [
             result
             for result in _list(_object(step.get("observation")).get("results"))
             if isinstance(result, Mapping)
         ]
-        by_call = {
-            call_id: result
-            for result in results
-            if (call_id := _string(result.get("source_call_id"))) is not None
-        }
+        tool_parent = root_id
         call_ids: dict[str, str] = {}
-        for call_index, call in enumerate(_list(step.get("tool_calls"))):
-            if not isinstance(call, Mapping):
-                continue
-            call_id = _string(call.get("tool_call_id"))
-            call_key = f"{step_key}.call-{call_index + 1}"
-            if call_id is not None:
-                call_ids[call_id] = call_key
-            result = by_call.get(call_id, {}) if call_id is not None else {}
-            builder.add(
-                {
-                    "step_id": call_key,
-                    "parent_step_id": tool_parent,
-                    "operation_type": "tool",
-                    "component": _string(call.get("function_name")) or "tool",
-                    "duration_ms": Decimal(0),
-                    "status": _extra_status(call, result),
-                },
-                f"{step_location}.tool_calls[{call_index}]",
-                builder.tick(),
+        if step.get("source") == "agent":
+            agent_number += 1
+            step_location = f"{part_location}.steps[{step.get('step_id')}]"
+            step_number = step.get("step_id")
+            step_key = f"{part_prefix}step-{step_number}" if isinstance(step_number, int) else None
+            step_key = step_key or f"{part_prefix}step-i{agent_number}"
+            observed = step_times[index]
+            if builder.synthetic or observed is None:
+                step_time = builder.tick()
+            else:
+                step_time = max(observed, builder.clock_ns + 1)
+                builder.clock_ns = step_time
+            duration = _duration_ms(
+                step_time, _step_end(builder.synthetic, step_times[index + 1 :], trial, step_time)
             )
+
+            if step_mode == "tool-call":
+                # One agent step per tool call: only a step without one is a model reply.
+                inference = not any(
+                    isinstance(call, Mapping) for call in _list(step.get("tool_calls"))
+                )
+            else:
+                # llm_call_count == 0 marks a deterministic dispatch without a model inference.
+                inference = _whole(step.get("llm_call_count")) != 0
+            if inference:
+                llm: dict[str, object] = {
+                    "step_id": step_key,
+                    "parent_step_id": root_id,
+                    "operation_type": "llm",
+                    "component": _LLM_COMPONENT,
+                    "duration_ms": duration,
+                    "status": "unset",
+                }
+                model = _string(step.get("model_name")) or agent_model
+                if model is not None:
+                    llm["metadata"] = {"model": model}
+                metrics = _object(step.get("metrics"))
+                if (tokens := _whole(metrics.get("prompt_tokens"))) is not None:
+                    llm["input_tokens"] = tokens
+                if (tokens := _whole(metrics.get("completion_tokens"))) is not None:
+                    llm["output_tokens"] = tokens
+                if (cost := _decimal(metrics.get("cost_usd"))) is not None:
+                    llm["cost_usd"] = cost
+                builder.add(llm, step_location, step_time)
+                tool_parent = step_key
+
+            by_call = {
+                call_id: result
+                for result in results
+                if (call_id := _string(result.get("source_call_id"))) is not None
+            }
+            for call_index, call in enumerate(_list(step.get("tool_calls"))):
+                if not isinstance(call, Mapping):
+                    continue
+                call_id = _string(call.get("tool_call_id"))
+                call_key = f"{step_key}.call-{call_index + 1}"
+                if call_id is not None:
+                    call_ids[call_id] = call_key
+                result = by_call.get(call_id, {}) if call_id is not None else {}
+                builder.add(
+                    {
+                        "step_id": call_key,
+                        "parent_step_id": tool_parent,
+                        "operation_type": "tool",
+                        "component": _string(call.get("function_name")) or "tool",
+                        "duration_ms": Decimal(0),
+                        "status": _extra_status(call, result),
+                    },
+                    f"{step_location}.tool_calls[{call_index}]",
+                    builder.tick(),
+                )
 
         for result in results:
             for reference in _list(result.get("subagent_trajectory_ref")):

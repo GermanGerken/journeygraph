@@ -10,6 +10,13 @@ changes may occur in minor versions, but they must be called out with migration 
 
 ### Fixed
 
+- The ATIF importer reads subagent references in system steps. Harbor's Terminus-2 agent
+  records its context-summarization subagents in a `source: "system"` step and stores them in
+  other files; only agent steps were read, so these subagents were left out without the
+  documented `atif_external_subagent` warning. An embedded subagent that a system step
+  references now starts at that step, under the root, instead of after the last agent step.
+  `docs/schema.md` also notes that an agent step with `llm_call_count` above 1 is one `llm`
+  step.
 - The ATIF importer follows `continued_trajectory_ref`. Harbor's Terminus-2 agent with
   `linear_history` continues a run in `trajectory.cont-1.json`, `trajectory.cont-2.json`, and
   so on after each context summarization, and only `trajectory.json` was read: the steps,

@@ -301,3 +301,72 @@ def test_validate_joins_a_continued_trajectory_into_one_trace(
     assert {row["trace_id"] for row in rows} == {"task-c__3"}
     assert sum(row.get("input_tokens", 0) for row in rows) == 600
     assert "cont-2.step-2.call-1" in {row["step_id"] for row in rows}
+
+
+def test_validate_reads_subagents_that_a_system_step_references(
+    cli: Callable[..., CommandResult], tmp_path: Path
+) -> None:
+    # Arrange
+    agent_dir = tmp_path / "job" / "task-d__4" / "agent"
+    agent_dir.mkdir(parents=True)
+    exec_call = {"tool_call_id": "c2", "function_name": "exec", "arguments": {}}
+    summary = {
+        "schema_version": "ATIF-v1.7",
+        "trajectory_id": "summary",
+        "agent": {"name": "terminus-2-summarization-summary", "version": "2"},
+        "steps": [
+            {
+                "step_id": 1,
+                "source": "agent",
+                "message": _CONTENT_SENTINEL,
+                "metrics": {"prompt_tokens": 50},
+            }
+        ],
+    }
+    document = {
+        "schema_version": "ATIF-v1.7",
+        "session_id": "task-d__4",
+        "agent": {"name": "terminus-2", "version": "2"},
+        "steps": [
+            {"step_id": 1, "source": "user", "message": _CONTENT_SENTINEL},
+            {
+                "step_id": 2,
+                "source": "agent",
+                "message": _CONTENT_SENTINEL,
+                "tool_calls": [exec_call],
+            },
+            {
+                "step_id": 3,
+                "source": "system",
+                "message": _CONTENT_SENTINEL,
+                "observation": {
+                    "results": [
+                        {
+                            "subagent_trajectory_ref": [
+                                {"trajectory_id": "summary"},
+                                {"trajectory_path": "trajectory.summarization-1-questions.json"},
+                            ]
+                        }
+                    ]
+                },
+            },
+            {"step_id": 4, "source": "agent", "message": _CONTENT_SENTINEL},
+        ],
+        "subagent_trajectories": [summary],
+    }
+    (agent_dir / "trajectory.json").write_text(json.dumps(document), encoding="utf-8")
+    normalized = tmp_path / "normalized.jsonl"
+
+    # Act
+    result = cli("validate", tmp_path / "job", "--format", "atif", "--normalized-out", normalized)
+
+    # Assert
+    result.assert_exit(0)
+    assert_no_traceback(result)
+    assert "valid: 6 event(s), 1 trace(s)" in result.stdout
+    assert "[atif_external_subagent]" in result.stdout
+    text = normalized.read_text(encoding="utf-8")
+    assert _CONTENT_SENTINEL not in text
+    rows = {json.loads(line)["step_id"]: json.loads(line) for line in text.splitlines()}
+    assert rows["sub.summary.agent"]["parent_step_id"] == "agent"
+    assert rows["sub.summary.step-1"]["input_tokens"] == 50
