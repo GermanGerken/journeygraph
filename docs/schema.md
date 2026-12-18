@@ -266,7 +266,9 @@ the product input boundary.
 
 Each imported span must have a non-empty name, start and end timestamps, and valid trace and
 span identifiers. Resource and span attribute keys must be unique within their respective
-entity. An envelope containing no spans is rejected later as empty input. The importer ignores
+entity. A resource without scope spans or a scope without spans adds no events: protobuf has
+no encoding for an empty list, and the JSON mapping may omit one. An envelope containing no
+spans is rejected later as empty input. The importer ignores
 scope details, schema URLs, trace state, flags, status messages, events, links, dropped-count
 fields, and unknown fields rather than preserving them in the canonical model.
 
@@ -306,7 +308,10 @@ The following selected attributes refine the mapping:
 Only scalar string, boolean, integer, and double `AnyValue` variants participate in these
 mappings. As the protobuf JSON mapping allows, `doubleValue` may be a JSON number, a decimal
 string, or the string `"NaN"`, `"Infinity"`, or `"-Infinity"` (the Collector writes non-finite
-doubles this way); a non-finite cost is ignored like any other invalid cost. Array, key-value-list, and bytes variants are not imported. Scope data, span events,
+doubles this way); a non-finite cost is ignored like any other invalid cost. Array, key-value-list, and bytes variants are not imported. An empty `AnyValue` (no variant
+set, which OTLP allows, including a protobuf `KeyValue` without a value) and variants this
+importer does not know, such as the Profiling-only `string_value_strindex`, count as an absent
+value; only an `AnyValue` with two variants is rejected. Scope data, span events,
 links, dropped-count fields, and unknown attributes are ignored.
 
 Recognizing `openinference.span.kind` and selected legacy `llm.*` attributes is not a claim of
