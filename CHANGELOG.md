@@ -10,6 +10,12 @@ changes may occur in minor versions, but they must be called out with migration 
 
 ### Fixed
 
+- The OTLP importers (`otlp-json`, `otlp-jsonl`, `otlp-proto`, `otlp-proto-file`) accept two
+  valid encodings that failed the whole file. An attribute with an empty value, which OTLP
+  allows, or with the Profiling-only `string_value_strindex`, was an `invalid_otlp_attribute`
+  error; it now counts as an absent value. A resource without scope spans or a scope without
+  spans, which protobuf encodes by leaving the list out, was an `invalid_otlp_shape` error; it
+  now adds no events.
 - The ATIF importer reads subagent references in system steps. Harbor's Terminus-2 agent
   records its context-summarization subagents in a `source: "system"` step and stores them in
   other files; only agent steps were read, so these subagents were left out without the
