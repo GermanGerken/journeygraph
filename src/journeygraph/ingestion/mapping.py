@@ -574,7 +574,9 @@ class _RecordMapper:
         metadata: dict[str, object] = {}
         for key, path in mapping.metadata.items():
             value = self._read(record, path)
-            if value is not _MISSING:
+            # A null source value leaves the key absent, as for optional fields: CSV cells and
+            # Parquet columns have no other way to say that a record lacks the value.
+            if value is not _MISSING and value is not None:
                 metadata[key] = value
         if metadata:
             data["metadata"] = metadata

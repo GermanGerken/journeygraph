@@ -196,7 +196,10 @@ def _read_csv(path: Path, *, canonical: bool = True) -> tuple[SourceRecord, ...]
             for key, raw_value in zip_longest(fieldnames, row, fillvalue=""):
                 value: object | None = None if raw_value == "" else raw_value
                 if canonical and key.startswith("metadata."):
-                    metadata[key.removeprefix("metadata.")] = value
+                    # An empty cell is a key the row does not have, as in a JSON object
+                    # without it; a header cannot leave a column out of one row.
+                    if value is not None:
+                        metadata[key.removeprefix("metadata.")] = value
                 else:
                     data[key] = value
             if metadata:
@@ -241,6 +244,7 @@ def _read_parquet(path: Path, *, canonical: bool = True) -> tuple[SourceRecord, 
             "Fix: add every journeygraph.event/v1 required column"
         )
     try:
+        table = _float32_as_shortest(pyarrow, table)
         timestamp_ns: list[int | None]
         table_for_rows = table
         timestamp_index = column_names.index("timestamp") if "timestamp" in column_names else -1
@@ -268,12 +272,17 @@ def _read_parquet(path: Path, *, canonical: bool = True) -> tuple[SourceRecord, 
         if not canonical:
             table_for_rows = _timestamps_as_text(pyarrow, table)
         rows = cast(list[object], table_for_rows.to_pylist())
+        nested = any(
+            pyarrow.types.is_nested(arrow_field.type) for arrow_field in table_for_rows.schema
+        )
         if len(rows) != len(timestamp_ns):
             raise ValueError("Parquet row and timestamp counts differ")
         records: list[SourceRecord] = []
         for index, (row, exact_ns) in enumerate(zip(rows, timestamp_ns, strict=True), start=1):
             if not isinstance(row, Mapping):
                 raise TypeError("converted Parquet row is not a mapping")
+            if nested:
+                row = {key: _without_null_fields(value) for key, value in row.items()}
             records.append(
                 SourceRecord(
                     cast(Mapping[str, object], row),
@@ -289,6 +298,67 @@ def _read_parquet(path: Path, *, canonical: bool = True) -> tuple[SourceRecord, 
             "timezone-aware Arrow timestamp column"
         ) from error
     return tuple(records)
+
+
+def _without_null_fields(value: object) -> object:
+    """Drop null struct fields at any depth.
+
+    An Arrow struct has every field in every row, so a null field is how a row lacks a key:
+    writers such as PyArrow, pandas, and Polars fill keys that a source object did not have
+    with null. Reading them as absent keeps Parquet equivalent to the JSON it came from.
+    """
+
+    if isinstance(value, dict):
+        return {key: _without_null_fields(item) for key, item in value.items() if item is not None}
+    if isinstance(value, list):
+        return [_without_null_fields(item) for item in value]
+    return value
+
+
+def _replace_float32(pyarrow: Any, data_type: Any, replacement: Any) -> Any:
+    """Return ``data_type`` with every float32 in it, inside structs and lists too, replaced."""
+
+    types = pyarrow.types
+    if types.is_float32(data_type):
+        return replacement
+    if types.is_struct(data_type):
+        return pyarrow.struct(
+            [
+                data_type.field(index).with_type(
+                    _replace_float32(pyarrow, data_type.field(index).type, replacement)
+                )
+                for index in range(data_type.num_fields)
+            ]
+        )
+    if types.is_list(data_type) or types.is_large_list(data_type):
+        value_field = data_type.value_field
+        value_field = value_field.with_type(
+            _replace_float32(pyarrow, value_field.type, replacement)
+        )
+        return (
+            pyarrow.list_(value_field)
+            if types.is_list(data_type)
+            else pyarrow.large_list(value_field)
+        )
+    return data_type
+
+
+def _float32_as_shortest(pyarrow: Any, table: Any) -> Any:
+    """Widen float32 values to the float64 of their shortest decimal text.
+
+    Widening a float32 directly turns 0.1 into 0.10000000149011612. Arrow writes each float32
+    as the shortest text that reads back as the same float32, so reading that text as float64
+    gives the number the producer wrote.
+    """
+
+    for index, arrow_field in enumerate(table.schema):
+        as_text = _replace_float32(pyarrow, arrow_field.type, pyarrow.string())
+        if as_text == arrow_field.type:
+            continue
+        widened = _replace_float32(pyarrow, arrow_field.type, pyarrow.float64())
+        column = table.column(index).cast(as_text).cast(widened)
+        table = table.set_column(index, arrow_field.with_type(widened), column)
+    return table
 
 
 def _rfc3339(epoch_ns: int, *, aware: bool) -> str:

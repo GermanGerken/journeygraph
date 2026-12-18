@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+import json
 from datetime import datetime
 from pathlib import Path
 
@@ -159,3 +160,65 @@ def test_mapped_parquet_keeps_nanosecond_timestamps_and_rejects_naive_ones(
     assert '"timestamp":"2026-09-21T14:13:20.000000001Z"' in serialize_normalized_jsonl(dataset)
     with pytest.raises(ValidationError, match="invalid_timestamp"):
         validate_file(path, mapping=naive_mapping)
+
+
+_NULL_METADATA_MAPPING = (
+    'mapping_version = "1"\n[fields]\ntrace_id = "t"\nstep_id = "s"\ntimestamp = "at"\n'
+    'operation_type = "kind"\ncomponent = "name"\nduration_ms = "ms"\nstatus = "state"\n'
+    '[metadata]\ncohort = "{path}"\n'
+)
+
+
+@pytest.mark.parametrize("input_format", ["jsonl", "csv", "parquet"])
+def test_mapped_null_metadata_values_leave_the_key_absent(
+    tmp_path: Path, input_format: str
+) -> None:
+    # Arrange: only the second step carries the cohort.
+    rows = [
+        {
+            "t": "trace-1",
+            "s": "step-1",
+            "at": "2026-09-21T10:00:00Z",
+            "kind": "request",
+            "name": "start",
+            "ms": 1,
+            "state": "ok",
+            "attrs": {"cohort": None},
+            "cohort": None,
+        },
+        {
+            "t": "trace-1",
+            "s": "step-2",
+            "at": "2026-09-21T10:00:01Z",
+            "kind": "tool",
+            "name": "search",
+            "ms": 1,
+            "state": "ok",
+            "attrs": {"cohort": "A"},
+            "cohort": "A",
+        },
+    ]
+    path = tmp_path / f"export.{input_format}"
+    source_path = "attrs.cohort"
+    if input_format == "jsonl":
+        path.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+    elif input_format == "csv":
+        source_path = "cohort"
+        with path.open("w", encoding="utf-8", newline="") as handle:
+            writer = csv.DictWriter(handle, fieldnames=[key for key in rows[0] if key != "attrs"])
+            writer.writeheader()
+            writer.writerows(
+                {key: value for key, value in row.items() if key != "attrs"} for row in rows
+            )
+    else:
+        pyarrow = pytest.importorskip("pyarrow", reason="Parquet support is optional")
+        parquet = pytest.importorskip("pyarrow.parquet", reason="Parquet support is optional")
+        parquet.write_table(pyarrow.Table.from_pylist(rows), path)
+    mapping = tmp_path / "mapping.toml"
+    mapping.write_text(_NULL_METADATA_MAPPING.format(path=source_path), encoding="utf-8")
+
+    # Act
+    dataset = validate_file(path, mapping=mapping)
+
+    # Assert
+    assert [dict(event.metadata) for event in dataset.events] == [{}, {"cohort": "A"}]

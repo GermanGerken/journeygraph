@@ -10,6 +10,15 @@ changes may occur in minor versions, but they must be called out with migration 
 
 ### Fixed
 
+- Parquet and CSV metadata keys that a row lacks no longer count as null values. An Arrow
+  struct has every field in every row and a CSV header has every column, so a step without a
+  key held a null field or an empty cell, and analysis counted that null as a cohort value:
+  with the cohort set only on later steps, every trace landed in one `null` cohort and was
+  counted as conflicting. Null struct fields (at any depth) and empty `metadata.*` cells are
+  now absent keys, so these files normalize like the JSON Lines they came from. With
+  `--mapping` and in presets, a null source value for a `[metadata]` key also leaves the key
+  absent. Parquet float32 values are read by their shortest decimal form, so a stored `0.1`
+  is no longer `0.10000000149011612` and rejected for its precision.
 - CSV input no longer loses rows after an unclosed quote. A quoted field that was never
   closed read the rest of the file into one cell, so the remaining rows were silently missing
   and their text became part of a value; text after a closing quote was silently joined to

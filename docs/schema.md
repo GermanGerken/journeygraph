@@ -69,7 +69,8 @@ as format errors rather than internal failures.
 
 CSV uses the same scalar field names as the canonical schema. The eight required fields must
 be present in the header. Empty cells become null. Metadata uses columns named
-`metadata.<key>`, for example:
+`metadata.<key>`; an empty `metadata.<key>` cell leaves that key out of the row's metadata,
+as in a JSON Lines record without the key. For example:
 
 ```csv
 schema_version,trace_id,step_id,parent_step_id,timestamp,operation_type,component,duration_ms,status,outcome,metadata.environment
@@ -91,7 +92,11 @@ them. The same rules apply to CSV read with `--mapping`.
 
 Parquet uses the same logical columns and requires the same eight required fields. Metadata
 may be an Arrow struct that PyArrow decodes to a Python mapping; Arrow `Map` values are not
-accepted as canonical metadata. Native Parquet timestamp values must carry a timezone.
+accepted as canonical metadata. An Arrow struct has every field in every row, and writers
+such as PyArrow, pandas, and Polars fill the keys a source object lacks with null, so a null
+struct field, at any depth, is read as an absent key. Float32 values, including those inside
+structs and lists, are read by their shortest decimal form, so a stored `0.1` is `0.1`, not
+`0.10000000149011612`. Native Parquet timestamp values must carry a timezone.
 Arrow timestamp units `s`, `ms`, `us`, and `ns` are converted to exact epoch nanoseconds;
 sub-microsecond and pre-epoch values are preserved in canonical timestamp output.
 Parquet decoding is optional and requires:
@@ -156,7 +161,7 @@ environment = "resource.deployment.environment"
 | Timestamps | `iso8601` passes the value through unchanged (RFC 3339 strings or timezone-aware Parquet timestamps). `utc_naive` reads `YYYY-MM-DD HH:MM:SS[.fraction]` (or with `T`) with up to nine fractional digits and no offset as UTC, and rejects values that carry an offset. Epoch units accept integers, decimal strings, and floats (by their shortest representation), convert exactly to nanoseconds, and must not need sub-nanosecond precision. |
 | Durations | `[duration] field` with `unit` other than `ms` must be numeric. `start`/`end` subtract two instants in the timestamp unit; a negative result is rejected by canonical validation. `instant_types` (with `start`/`end` and a mapped `fields.operation_type`) lists source operation type values that mark a point in time: a record of such a type whose end is absent or null gets duration `0`. The type is matched before `[values.operation_type]` applies, and a missing end on any other record is still a `mapped_value_invalid` error. `[duration]` and `fields.duration_ms` are mutually exclusive. |
 | Value maps | `[values.status]`, `[values.outcome]`, and `[values.operation_type]` replace exact string or integer source values; other values pass through to canonical validation. |
-| Metadata | `[metadata]` keys are subject to the same allowlist, `--allow-metadata-key`, and permanent denylist as canonical metadata. |
+| Metadata | `[metadata]` keys are subject to the same allowlist, `--allow-metadata-key`, and permanent denylist as canonical metadata. A missing or null source value leaves the key absent, as for optional fields. |
 | Errors | Unknown tables or keys, wrong types, unsupported units, and incomplete coverage are usage errors (exit code `2`). Unconvertible values are `mapped_value_invalid` validation errors. Messages never echo source values. |
 
 `journeygraph inspect INPUT --mapping-out FILE` writes a commented draft in this format; see
