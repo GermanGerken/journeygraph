@@ -5,8 +5,9 @@ from __future__ import annotations
 import csv
 import importlib
 import json
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from datetime import UTC, datetime
+from itertools import zip_longest
 from pathlib import Path
 from typing import Any, cast
 
@@ -100,11 +101,6 @@ def read_records(
         if selected == "otlp-proto-file":
             return read_otlp_proto_file(input_path)
         return read_otlp_json(input_path)
-    except csv.Error as error:
-        raise FormatError(
-            "[malformed_csv] input is not valid CSV. "
-            "Fix: provide UTF-8 CSV with bounded fields and one record per row"
-        ) from error
     except UnicodeError as error:
         raise FormatError(
             "[invalid_utf8] input is not valid UTF-8. "
@@ -145,39 +141,60 @@ def _read_jsonl(path: Path) -> tuple[SourceRecord, ...]:
     return tuple(records)
 
 
+def _csv_rows(reader: Iterator[list[str]]) -> Iterator[tuple[int, list[str]]]:
+    """Yield ``(row number, cells)``; blank rows count, so numbers match a spreadsheet's."""
+
+    number = 0
+    while True:
+        try:
+            row = next(reader)
+        except StopIteration:
+            return
+        except csv.Error as error:
+            raise FormatError(
+                f"[malformed_csv] row {number + 1}: {error}. "
+                "Fix: close every quoted field, write a quote inside one as two quotes, "
+                "and keep each field under 128 KiB"
+            ) from error
+        number += 1
+        yield number, row
+
+
 def _read_csv(path: Path, *, canonical: bool = True) -> tuple[SourceRecord, ...]:
     records: list[SourceRecord] = []
     with path.open("r", encoding="utf-8-sig", newline="") as source:
-        reader = csv.DictReader(source)
-        if reader.fieldnames is None:
+        # Strict quoting: an unclosed quote is an error instead of a cell that silently holds
+        # the rest of the file.
+        rows = _csv_rows(csv.reader(source, strict=True))
+        header = next(rows, None)
+        if header is None:
             return ()
-        if any(not field for field in reader.fieldnames) or len(set(reader.fieldnames)) != len(
-            reader.fieldnames
-        ):
+        fieldnames = header[1]
+        if any(not field for field in fieldnames) or len(set(fieldnames)) != len(fieldnames):
             raise FormatError(
                 "[invalid_csv_header] header contains an empty or duplicate column. "
                 "Fix: use one unique non-empty name for every column"
             )
-        missing = sorted(_CANONICAL_REQUIRED - set(reader.fieldnames) if canonical else set())
+        missing = sorted(_CANONICAL_REQUIRED - set(fieldnames) if canonical else set())
         if missing:
             raise FormatError(
                 f"[missing_csv_columns] header: missing required columns {', '.join(missing)}. "
                 "Fix: add every journeygraph.event/v1 required column"
             )
-        for row_number, row in enumerate(reader, start=2):
-            if None in row:
+        for row_number, row in rows:
+            if not any(row):
+                # A blank line, or a row of empty cells such as spreadsheet exports write.
+                continue
+            if len(row) > len(fieldnames):
                 raise FormatError(
                     f"[extra_csv_values] row {row_number}: row has more values than the header. "
                     "Fix: add named columns or remove the extra values"
                 )
             data: dict[str, object] = {}
             metadata: dict[str, object] = {}
-            for key, raw_value in row.items():
-                if key is None:
-                    continue
-                value: object | None = raw_value
-                if value == "":
-                    value = None
+            # A short row leaves its last columns empty.
+            for key, raw_value in zip_longest(fieldnames, row, fillvalue=""):
+                value: object | None = None if raw_value == "" else raw_value
                 if canonical and key.startswith("metadata."):
                     metadata[key.removeprefix("metadata.")] = value
                 else:

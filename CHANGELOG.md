@@ -10,6 +10,13 @@ changes may occur in minor versions, but they must be called out with migration 
 
 ### Fixed
 
+- CSV input no longer loses rows after an unclosed quote. A quoted field that was never
+  closed read the rest of the file into one cell, so the remaining rows were silently missing
+  and their text became part of a value; text after a closing quote was silently joined to
+  the field. Both are now a `malformed_csv` error that names the row. Rows whose cells are all
+  empty, as spreadsheet exports write them, are skipped like blank lines instead of failing
+  the import, and row numbers in messages count blank rows, so they match the row in a
+  spreadsheet. This applies to canonical CSV and to CSV read with `--mapping`.
 - The OTLP importers (`otlp-json`, `otlp-jsonl`, `otlp-proto`, `otlp-proto-file`) accept two
   valid encodings that failed the whole file. An attribute with an empty value, which OTLP
   allows, or with the Profiling-only `string_value_strindex`, was an `invalid_otlp_attribute`

@@ -78,7 +78,14 @@ schema_version,trace_id,step_id,parent_step_id,timestamp,operation_type,componen
 ```
 
 CSV is a canonical scalar transport. It does not accept nested metadata documents, empty or
-duplicate column names, or rows wider than their header.
+duplicate column names, or rows wider than their header. A row shorter than the header leaves
+its last columns empty. Blank rows, including rows whose cells are all empty (spreadsheet
+exports often end with such rows), are skipped. Quoting is strict: a quoted field must be
+closed, and nothing may follow its closing quote except a comma or the end of the row; a
+quote inside a quoted field is written as two quotes. Otherwise the file is a
+`malformed_csv` error that names the row where the field starts. Row numbers in messages
+count every row, blank ones included, with the header as row 1, as a spreadsheet numbers
+them. The same rules apply to CSV read with `--mapping`.
 
 ## Parquet representation
 
