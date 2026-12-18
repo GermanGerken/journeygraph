@@ -366,6 +366,17 @@ The input is one trajectory file or a directory; a directory contributes every
   (below) and never exported. Only structure, names, counts, and times are imported.
 - A subagent stored in another file (`trajectory_path`) is not followed; each such reference adds
   an `atif_external_subagent` warning.
+- **Continued trajectories.** A trajectory whose `continued_trajectory_ref` names another file
+  continues in it, as Harbor's Terminus-2 agent does with `linear_history`: after each context
+  summarization it starts `trajectory.cont-1.json`, then `trajectory.cont-2.json`, and so on.
+  The chain is followed, and the agent steps of every segment go under the one root, so the run
+  is one trace with the first file's `trace_id`; step ids of later segments are prefixed
+  `cont-<n>.`. Copied context in a later segment is skipped, as above. Only a file name next to
+  the referencing file is followed. A reference to a missing file, to a path, or back to a file
+  already read stops the chain with an `atif_continuation_not_followed` warning, because the
+  later steps of the run are missing. When no agent step in the chain carries `metrics`, the
+  `final_metrics` totals are not used, because a segment's totals may count that segment (as
+  the RFC defines them) or the run so far; an `atif_continuation_totals` warning says so.
 - **One tool call per step** (`--atif-steps tool-call`). In ATIF an agent step is one model
   response, which may call several tools. Some writers record one tool call per agent step
   instead, such as the PLE competition kit (Google's Kaggle agent-harness competition); read

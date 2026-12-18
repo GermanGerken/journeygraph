@@ -8,6 +8,15 @@ changes may occur in minor versions, but they must be called out with migration 
 
 ## Unreleased
 
+### Fixed
+
+- The ATIF importer follows `continued_trajectory_ref`. Harbor's Terminus-2 agent with
+  `linear_history` continues a run in `trajectory.cont-1.json`, `trajectory.cont-2.json`, and
+  so on after each context summarization, and only `trajectory.json` was read: the steps,
+  tokens, and cost after the first summarization were missing without a warning. The segments
+  of a run now form one trace. A continuation that cannot be followed gets an
+  `atif_continuation_not_followed` warning.
+
 ## [0.8.1] - 2026-12-18
 
 ### Changed
