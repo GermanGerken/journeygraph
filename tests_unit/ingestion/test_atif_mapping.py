@@ -464,7 +464,8 @@ def test_continuation_segments_join_the_root_trace() -> None:
     assert records["cont-1.step-2"].data["parent_step_id"] == "agent"
     assert records["cont-1.step-2"].location == "file[c].steps[2]"
     assert records["step-1"].data["duration_ms"] == Decimal("3000.000")
-    assert sum(int(r.data.get("input_tokens", 0)) for r in imported.records) == 400
+    tokens = [record.data.get("input_tokens") for record in imported.records]
+    assert sum(value for value in tokens if isinstance(value, int)) == 400
     assert not imported.warnings
 
 
@@ -506,3 +507,70 @@ def test_an_unusable_continuation_is_rejected(segment: object, code: str) -> Non
             fallback_trace_id="t",
             continuations=[(segment, "file[c]")],
         )
+
+
+def _system_step(step_id: int, *refs: dict[str, object], **fields: object) -> dict[str, object]:
+    step: dict[str, object] = {
+        "step_id": step_id,
+        "source": "system",
+        "message": _CONTENT_SENTINEL,
+        "observation": {"results": [{"subagent_trajectory_ref": list(refs)}]},
+    }
+    step.update(fields)
+    return step
+
+
+def test_a_subagent_referenced_from_a_system_step_nests_under_the_root() -> None:
+    # Arrange
+    summary = _trajectory([_agent_step(1, [])], trajectory_id="summary")
+    document = _trajectory(
+        [
+            _system_step(1, {"trajectory_path": "earlier.json"}, is_copied_context=True),
+            _agent_step(2, ["exec"]),
+            _system_step(
+                3,
+                {"trajectory_id": "summary"},
+                {"trajectory_path": "trajectory.summarization-1-answers.json"},
+            ),
+            _agent_step(4, []),
+        ],
+        subagent_trajectories=[summary],
+    )
+
+    # Act
+    imported = map_trajectory(document, location="file[t]", fallback_trace_id="t")
+
+    # Assert
+    shape = [(r.data["step_id"], r.data.get("parent_step_id")) for r in imported.records]
+    assert shape == [
+        ("agent", None),
+        ("step-2", "agent"),
+        ("step-2.call-1", "step-2"),
+        ("sub.summary.agent", "agent"),
+        ("sub.summary.step-1", "sub.summary.agent"),
+        ("step-4", "agent"),
+    ]
+    codes = [warning.code for warning in imported.warnings]
+    assert codes.count("atif_external_subagent") == 1
+
+
+def test_system_steps_leave_agent_step_times_and_keys_unchanged() -> None:
+    # Arrange
+    unnumbered = _agent_step(3, [], timestamp="2026-01-01T00:00:05Z")
+    unnumbered["step_id"] = "three"
+    document = _trajectory(
+        [
+            _agent_step(1, [], timestamp="2026-01-01T00:00:01Z"),
+            _system_step(2, timestamp="2026-01-01T00:00:02Z"),
+            unnumbered,
+        ]
+    )
+
+    # Act
+    imported = map_trajectory(document, location="file[t]", fallback_trace_id="t")
+
+    # Assert
+    durations = {record.data["step_id"]: record.data["duration_ms"] for record in imported.records}
+    assert list(durations) == ["agent", "step-1", "step-i2"]
+    assert durations["step-1"] == Decimal("4000.000")
+    assert not imported.warnings

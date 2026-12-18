@@ -344,7 +344,7 @@ The input is one trajectory file or a directory; a directory contributes every
 | Root trajectory | `agent` step, root of the trace; `component` = `agent.name`; metadata `model` = `agent.model_name`, `version` = `agent.version` |
 | `source: "agent"` step with a model inference | `llm` step, child of the root; `component` = `chat` (model-neutral); metadata `model` = the step's `model_name`, else the agent's; `input_tokens` = `metrics.prompt_tokens` (cached tokens included, as ATIF counts them), `output_tokens` = `metrics.completion_tokens`, `cost_usd` = `metrics.cost_usd` |
 | Each `tool_calls[]` entry | `tool` step, child of its agent step; `component` = `function_name` |
-| Embedded `subagent_trajectories[]` | an `agent` subtree under the tool call whose observation references it (step ids prefixed `sub.<trajectory_id>.`); unreferenced ones under the root |
+| Embedded `subagent_trajectories[]` | an `agent` subtree under the tool call whose observation references it (step ids prefixed `sub.<trajectory_id>.`); under the root when a system step references it, or when nothing does |
 
 - `trace_id` is the trajectory's `session_id`, else `trajectory_id`, else the file path below the
   input directory, with characters outside the identifier rule replaced by `-`. Two files with
@@ -355,7 +355,12 @@ The input is one trajectory file or a directory; a directory contributes every
   result; identical files in two trial directories remain a `duplicate_atif_trace` error.
 - Steps with `source` `user` or `system`, steps with `is_copied_context: true`, and the inference
   of a step with `llm_call_count: 0` (a deterministic dispatch) are not exported; the tool calls
-  of a dispatch step become children of the root.
+  of a dispatch step become children of the root. A step that is not exported is still read for
+  the subagents its observation references, such as the context-summarization subagents that
+  Harbor's Terminus-2 agent records in a system step.
+- An agent step with `llm_call_count` above 1 stands for several model calls with aggregated
+  `metrics`. It is still one `llm` step: tokens and cost are complete, but `llm` step counts are
+  lower than the number of model calls.
 - When no agent step carries `metrics`, the root carries the `final_metrics` totals
   (`total_prompt_tokens`, `total_completion_tokens`, `total_cost_usd`) instead, so token and cost
   totals stay available without double counting.

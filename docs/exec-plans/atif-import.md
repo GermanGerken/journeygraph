@@ -3,7 +3,7 @@
 Status: **implemented and merged in #50** (2026-12-03); owner chose option A for all three
 decisions. Released in 0.6.0. Amended by #59 (one tool call per agent step), released in
 0.7.0, by #69 (identical exported copies), released in 0.8.0, and by #98 (continued
-trajectories), not yet released.
+trajectories) and #99 (subagents referenced from system steps), not yet released.
 
 ## Purpose and observable outcome
 
@@ -213,3 +213,24 @@ reported as 100 tokens and $0.01, with no warning.
   a format error), integration (a Terminus-2 style trial with two continuations is one trace
   with every segment's tokens and the trial outcome; four kinds of unusable reference are
   warned), and a functional `validate` of a continued trajectory through the CLI.
+
+## Amendment: subagents referenced from system steps
+
+Added on 2026-12-18 in #99, from the same check. RFC 0001 allows an observation on a system
+step since v1.2, for example for subagent delegation, and Terminus-2 records its three
+context-summarization subagents that way, each in its own file (`trajectory_path`). The
+importer read references only in agent steps, so these subagents were dropped without the
+`atif_external_subagent` warning that the schema promises.
+
+- **Every new step is read for references.** Steps other than agent steps still produce no
+  event; their observation is read only for `subagent_trajectory_ref`. A file reference gets
+  the warning; an embedded subagent goes under the root at that step's place in the trace,
+  instead of with the unreferenced subagents after the last agent step. Copied context is
+  skipped, so a continuation does not warn twice about the same subagent.
+- **Agent step timing and keys are unchanged.** A step lasts until the next agent step, as
+  before, and the fallback key `step-i<n>` still counts agent steps only.
+- **Docs only:** an agent step with `llm_call_count` above 1 stays one `llm` step, so `llm`
+  step counts are lower than the number of model calls while tokens and cost are complete.
+- Tests: unit (a system step's embedded and file references, with a copied system step
+  ignored; durations and fallback keys unchanged by a system step) and a functional `validate`
+  through the CLI.
