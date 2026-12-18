@@ -24,8 +24,8 @@ status line says where the work stands.
 | [`collector-jsonl.md`](collector-jsonl.md) | The `otlp-jsonl` input for Collector file-exporter output | #29 | 0.2.0 |
 | [`field-mapping.md`](field-mapping.md) | Declarative TOML field mappings (`--mapping`) | #31 | 0.3.0 |
 | [`inspect-command.md`](inspect-command.md) | `journeygraph inspect`: describe an export and draft a mapping; amended for the `score` field (#58) | #33 | 0.3.0; score amendment 0.7.0 |
-| [`vendor-presets.md`](vendor-presets.md) | Packaged Langfuse and Arize Phoenix mappings | #34 | 0.3.0 |
-| [`langsmith-preset.md`](langsmith-preset.md) | The LangSmith runs preset and array indexes in mapping paths | #36 | 0.3.0 |
+| [`vendor-presets.md`](vendor-presets.md) | Packaged Langfuse and Arize Phoenix mappings; amended for Langfuse `EVENT` durations (#92) | #34 | 0.3.0; `EVENT` durations 0.8.1 |
+| [`langsmith-preset.md`](langsmith-preset.md) | The LangSmith runs preset and array indexes in mapping paths; amended for `INTERRUPTED` and `CANCELLED` runs (#93) | #36 | 0.3.0; run statuses 0.8.1 |
 | [`otlp-protobuf.md`](otlp-protobuf.md) | Binary OTLP protobuf input through a standard-library decoder | #36 | 0.3.0 |
 | [`genai-model-neutral-component.md`](genai-model-neutral-component.md) | One model-neutral component for GenAI inference spans | #47 | 0.5.0 |
 | [`atif-import.md`](atif-import.md) | The `atif` input for Harbor agent trajectories; amended for one tool call per agent step (#59) and identical exported copies (#69) | #50 | 0.6.0; tool-call steps 0.7.0; identical copies 0.8.0 |
