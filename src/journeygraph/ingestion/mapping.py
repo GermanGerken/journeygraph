@@ -102,6 +102,7 @@ class FieldMapping:
     duration_unit: str = "ms"
     duration_start: SourcePath | None = None
     duration_end: SourcePath | None = None
+    duration_instant_types: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True, slots=True)
@@ -189,6 +190,20 @@ def _path_table(document: Mapping[str, object], name: str) -> dict[str, SourcePa
     return result
 
 
+def _instant_types(value: object, fields: Mapping[str, SourcePath]) -> frozenset[str]:
+    if value is None:
+        return frozenset()
+    if (
+        not isinstance(value, list)
+        or not value
+        or not all(isinstance(item, str) and item for item in value)
+    ):
+        raise MappingError("duration.instant_types must be a non-empty list of strings")
+    if "operation_type" not in fields:
+        raise MappingError("duration.instant_types needs fields.operation_type")
+    return frozenset(value)
+
+
 def parse_mapping(text: str) -> FieldMapping:
     """Parse and validate a TOML mapping document."""
 
@@ -240,11 +255,16 @@ def parse_mapping(text: str) -> FieldMapping:
     if timestamp_unit not in _TIMESTAMP_FACTORS:
         raise MappingError(f"timestamp.unit must be one of {', '.join(_TIMESTAMP_FACTORS)}")
 
-    duration = _table(document, "duration")
-    if set(duration) - {"field", "unit", "start", "end"}:
-        raise MappingError("duration accepts only field and unit, or start and end")
+    duration = dict(_table(document, "duration"))
+    if set(duration) - {"field", "unit", "start", "end", "instant_types"}:
+        raise MappingError(
+            "duration accepts only field and unit, or start and end with optional instant_types"
+        )
     duration_field = duration_start = duration_end = None
     duration_unit = duration.get("unit", "ms")
+    instant_types = _instant_types(duration.pop("instant_types", None), fields)
+    if instant_types and not {"start", "end"} <= set(duration):
+        raise MappingError("duration.instant_types needs start and end")
     if duration:
         if "duration_ms" in fields or "duration_ms" in constants:
             raise MappingError("use either [duration] or fields.duration_ms, not both")
@@ -282,6 +302,7 @@ def parse_mapping(text: str) -> FieldMapping:
         duration_unit=str(duration_unit),
         duration_start=duration_start,
         duration_end=duration_end,
+        duration_instant_types=instant_types,
     )
 
 
@@ -464,16 +485,29 @@ class _RecordMapper:
     def _instant_ns(self, record: SourceRecord, path: SourcePath) -> int | None:
         return _instant(self._read(record, path), self.mapping.timestamp_unit)
 
-    def _duration_pair(self, record: SourceRecord, start: SourcePath, end: SourcePath) -> object:
+    def _duration_pair(
+        self, record: SourceRecord, start: SourcePath, end: SourcePath, source_type: object
+    ) -> object:
+        unit = self.mapping.timestamp_unit
         start_ns = self._instant_ns(record, start)
-        end_ns = self._instant_ns(record, end)
+        end_value = self._read(record, end)
+        if (
+            start_ns is not None
+            and (end_value is _MISSING or end_value is None)
+            and isinstance(source_type, (str, int))
+            and not isinstance(source_type, bool)
+            and str(source_type) in self.mapping.duration_instant_types
+        ):
+            # A point-in-time source type has no end; its duration is zero, not unknown.
+            return "0"
+        end_ns = _instant(end_value, unit)
         if start_ns is None or end_ns is None:
             self.errors.append(
                 _error(
                     record.location,
                     "duration_ms",
                     f"{start.text} / {end.text}",
-                    f"must both be {self.mapping.timestamp_unit} instants",
+                    f"must both be {unit} instants",
                     "map start and end values in the timestamp unit",
                 )
             )
@@ -523,7 +557,12 @@ class _RecordMapper:
             data[name] = value
         duration: object = _MISSING
         if mapping.duration_start is not None and mapping.duration_end is not None:
-            duration = self._duration_pair(record, mapping.duration_start, mapping.duration_end)
+            duration = self._duration_pair(
+                record,
+                mapping.duration_start,
+                mapping.duration_end,
+                data.get("operation_type", _MISSING),
+            )
         elif mapping.duration_field is not None:
             duration = self._duration_value(record, mapping.duration_field)
         if duration is not _MISSING:
