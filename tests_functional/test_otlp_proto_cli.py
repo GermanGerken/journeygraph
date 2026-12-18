@@ -116,8 +116,8 @@ def test_empty_attribute_values_and_containers_do_not_fail_a_protobuf_import(
     # and the Profiling-only string_value_strindex (field 8), next to a resource without
     # scopes and a scope without spans. Written byte by byte, as an OTLP/HTTP body.
     span = (
-        _protobuf_message(1, bytes.fromhex("0af7651916cd43dd8448eb211c80319c"))
-        + _protobuf_message(2, bytes.fromhex("b7ad6b7169203331"))
+        _protobuf_message(1, bytes.fromhex("11111111111111111111111111111111"))
+        + _protobuf_message(2, bytes.fromhex("2222222222222222"))
         + _protobuf_message(5, b"tool.call")
         + _protobuf_key(7, 1)
         + (1_790_000_000_000_000_000).to_bytes(8, "little")
