@@ -315,6 +315,50 @@ def test_malformed_otlp_fields_fail_with_actionable_safe_errors(
     assert "Fix:" in message
 
 
+def _with_child_cost(value: object) -> dict[str, object]:
+    payload = copy.deepcopy(_official_otlp_payload())
+    spans = payload["resourceSpans"][0]["scopeSpans"][0]["spans"]  # type: ignore[index]
+    for attribute in spans[1]["attributes"]:
+        if attribute["key"] == "llm.cost.total":
+            attribute["value"] = {"doubleValue": value}
+    return payload
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [("0.004", Decimal("0.004")), ("4e-3", Decimal("0.004")), ("NaN", None), ("Infinity", None)],
+)
+def test_string_encoded_doubles_are_decoded_as_protobuf_json_allows(
+    tmp_path: Path, value: str, expected: Decimal | None
+) -> None:
+    # Arrange
+    input_path = tmp_path / "doubles.json"
+    _write_payload(input_path, _with_child_cost(value))
+
+    # Act
+    dataset = validate_file(input_path, input_format="otlp-json")
+
+    # Assert
+    child = next(event for event in dataset.events if event.step_id == _CHILD_SPAN_ID.lower())
+    assert child.cost_usd == expected
+
+
+@pytest.mark.parametrize("value", ["", "nan", "inf", " 1", "1_0", "0x10", "+1", "1.", None])
+def test_malformed_double_strings_are_rejected(tmp_path: Path, value: object) -> None:
+    # Arrange
+    input_path = tmp_path / "doubles.json"
+    _write_payload(input_path, _with_child_cost(value))
+
+    # Act
+    with pytest.raises(Exception) as exc_info:
+        validate_file(input_path, input_format="otlp-json")
+
+    # Assert
+    assert exc_info.type.__name__ == "FormatError"
+    assert "[invalid_otlp_attribute]" in str(exc_info.value)
+    assert "doubleValue is not numeric" in str(exc_info.value)
+
+
 def _genai_span(span_id: str, name: str, offset_ms: int, attributes: list[object]) -> object:
     start_ns = 1_767_225_600_000_000_000 + offset_ms * 1_000_000
     return {

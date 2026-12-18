@@ -356,6 +356,27 @@ def test_explicit_otlp_json_cli_boundary_maps_openinference_without_raw_payloads
         assert excluded_field not in combined
 
 
+def test_otlp_json_with_collector_encoded_nan_doubles_is_analyzed(
+    cli: Callable[..., CommandResult], fixture_dir: Path, tmp_path: Path
+) -> None:
+    # Arrange: the Collector writes NaN and infinite doubles as protobuf JSON strings.
+    payload = json.loads((fixture_dir / "otlp_trace.json").read_text(encoding="utf-8"))
+    span = payload["resourceSpans"][0]["scopeSpans"][0]["spans"][0]
+    span["attributes"].append({"key": "sampling.score", "value": {"doubleValue": "NaN"}})
+    span["attributes"].append({"key": "sampling.limit", "value": {"doubleValue": "Infinity"}})
+    input_path = tmp_path / "nan.otlp.json"
+    input_path.write_text(json.dumps(payload), encoding="utf-8")
+
+    # Act
+    result = cli("analyze", input_path, "--format", "otlp-json", "--output-dir", tmp_path / "out")
+
+    # Assert
+    result.assert_exit(0)
+    analysis = assert_analysis_artifacts(tmp_path / "out")
+    assert totals(analysis)["events"] == 2
+    assert analysis["metrics"]["cost_usd"]["sum"] == 0.004
+
+
 def test_installed_cli_accepts_the_instrumented_openinference_corpus(
     cli: Callable[..., CommandResult], tmp_path: Path
 ) -> None:
