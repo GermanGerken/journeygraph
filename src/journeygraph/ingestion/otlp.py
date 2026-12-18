@@ -52,6 +52,7 @@ _GENAI_OPERATION_TYPES = {
     "create_agent": "agent",
     "invoke_agent": "agent",
     "invoke_workflow": "chain",
+    "retrieval": "retriever",
 }
 
 

@@ -6,7 +6,13 @@ import json
 from collections.abc import Callable
 from pathlib import Path
 
-from tests_functional.helpers import CommandResult, assert_no_traceback, read_json
+from tests_functional.helpers import (
+    CommandResult,
+    assert_analysis_artifacts,
+    assert_no_traceback,
+    node_labels,
+    read_json,
+)
 
 _TRACE_IDS = ("1" * 32, "2" * 32, "3" * 32)
 
@@ -104,3 +110,38 @@ def test_model_swap_keeps_the_llm_step_common(
     assert statuses["llm:chat"] == "common"
     assert not [label for label, status in statuses.items() if status != "common"]
     assert not [change for change in diff["changes"] if change["kind"].startswith("category_")]
+
+
+def test_genai_retrieval_span_is_a_retriever_step(
+    cli: Callable[..., CommandResult], tmp_path: Path
+) -> None:
+    # Arrange: GenAI semconv retrieval spans are CLIENT spans named "retrieval {data source}".
+    agent = _span(
+        _TRACE_IDS[0],
+        "a" * 16,
+        None,
+        "invoke_agent helper",
+        0,
+        [_attribute("gen_ai.operation.name", "invoke_agent")],
+    )
+    retrieval = _span(
+        _TRACE_IDS[0],
+        "b" * 16,
+        "a" * 16,
+        "retrieval docs-index",
+        1,
+        [_attribute("gen_ai.operation.name", "retrieval")],
+    )
+    retrieval["kind"] = 3
+    request = {"resourceSpans": [{"resource": {}, "scopeSpans": [{"spans": [agent, retrieval]}]}]}
+    input_path = tmp_path / "retrieval.otlp.json"
+    input_path.write_text(json.dumps(request), encoding="utf-8")
+
+    # Act
+    result = cli("analyze", input_path, "--format", "otlp-json", "--output-dir", tmp_path / "out")
+
+    # Assert
+    result.assert_exit(0)
+    labels = set(node_labels(assert_analysis_artifacts(tmp_path / "out")).values())
+    assert ("retriever", "retrieval docs-index") in labels
+    assert not any(category == "client" for category, _ in labels)

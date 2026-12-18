@@ -412,6 +412,15 @@ def test_genai_semconv_attributes_set_operation_type_component_and_agent(
             6,
             [_attribute("gen_ai.operation.name", "stringValue", "invoke_workflow")],
         ),
+        {
+            **_genai_span(  # type: ignore[dict-item]
+                "3333333333333337",
+                "retrieval docs-index",
+                7,
+                [_attribute("gen_ai.operation.name", "stringValue", "retrieval")],
+            ),
+            "kind": 3,
+        },
         _genai_span(
             "3333333333333335",
             "custom step",
@@ -444,6 +453,7 @@ def test_genai_semconv_attributes_set_operation_type_component_and_agent(
         ("llm", "generate_content", "planner"),
         ("tool", "lookup", None),
         ("chain", "invoke_workflow planner", None),
+        ("retriever", "retrieval docs-index", None),
         ("internal", "custom step", None),
         ("tool", "openinference wins", None),
     ]
