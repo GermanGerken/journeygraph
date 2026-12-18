@@ -242,10 +242,25 @@ def _emit_trajectory(
     location: str,
     visited: set[str],
     step_mode: str,
+    continuations: Sequence[tuple[Mapping[str, object], str]] = (),
 ) -> None:
     agent = _object(document.get("agent"))
     agent_model = _string(agent.get("model_name"))
-    agent_steps = _agent_steps(_list(document.get("steps")))
+    # A trajectory continued in other files is one run: the agent steps of every segment go
+    # under one root, keyed by segment so that step ids stay unique.
+    segments = [
+        (prefix, document, location),
+        *(
+            (f"{prefix}cont-{number}.", segment, segment_location)
+            for number, (segment, segment_location) in enumerate(continuations, start=1)
+        ),
+    ]
+    entries = [
+        (part, step)
+        for part, (_, segment, _) in enumerate(segments)
+        for step in _agent_steps(_list(segment.get("steps")))
+    ]
+    agent_steps = [step for _, step in entries]
     step_times = [_parse_time_ns(step.get("timestamp")) for step in agent_steps]
 
     root_id = f"{prefix}agent"
@@ -277,7 +292,20 @@ def _emit_trajectory(
         root["metadata"] = metadata
 
     has_step_metrics = any(isinstance(step.get("metrics"), Mapping) for step in agent_steps)
-    if not has_step_metrics and parent_step_id is None:
+    if not has_step_metrics and parent_step_id is None and continuations:
+        # The RFC defines final_metrics per trajectory, but a writer may count the run so far;
+        # neither summing nor picking a segment is safe.
+        if any(_object(segment.get("final_metrics")) for _, segment, _ in segments):
+            builder.warnings.append(
+                _warning(
+                    "atif_continuation_totals",
+                    f"trace[{builder.trace_id}]",
+                    "the run continues in other files and no agent step carries metrics, so "
+                    "the final_metrics token and cost totals were not imported",
+                    "emit metrics on each ATIF agent step",
+                )
+            )
+    elif not has_step_metrics and parent_step_id is None:
         final = _object(document.get("final_metrics"))
         if (tokens := _whole(final.get("total_prompt_tokens"))) is not None:
             root["input_tokens"] = tokens
@@ -288,19 +316,23 @@ def _emit_trajectory(
     root_index = len(builder.records)
     builder.add(root, f"{location}.agent", root_time)
 
-    embedded = {
-        trajectory_id: sub
-        for sub in _list(document.get("subagent_trajectories"))
-        if isinstance(sub, Mapping)
-        and (trajectory_id := _string(sub.get("trajectory_id"))) is not None
-    }
-    referenced: set[str] = set()
+    embedded = [
+        {
+            trajectory_id: sub
+            for sub in _list(segment.get("subagent_trajectories"))
+            if isinstance(sub, Mapping)
+            and (trajectory_id := _string(sub.get("trajectory_id"))) is not None
+        }
+        for _, segment, _ in segments
+    ]
+    referenced: list[set[str]] = [set() for _ in segments]
     last_time = root_time
-    for index, step in enumerate(agent_steps):
-        step_location = f"{location}.steps[{step.get('step_id')}]"
+    for index, (part, step) in enumerate(entries):
+        part_prefix, _, part_location = segments[part]
+        step_location = f"{part_location}.steps[{step.get('step_id')}]"
         step_number = step.get("step_id")
-        step_key = f"{prefix}step-{step_number}" if isinstance(step_number, int) else None
-        step_key = step_key or f"{prefix}step-i{index + 1}"
+        step_key = f"{part_prefix}step-{step_number}" if isinstance(step_number, int) else None
+        step_key = step_key or f"{part_prefix}step-i{index + 1}"
         observed = step_times[index]
         if builder.synthetic or observed is None:
             step_time = builder.tick()
@@ -378,18 +410,18 @@ def _emit_trajectory(
                 trajectory_id = _string(ref.get("trajectory_id"))
                 source_call = _string(result.get("source_call_id"))
                 sub_parent = call_ids.get(source_call, tool_parent) if source_call else tool_parent
-                if trajectory_id is not None and trajectory_id in embedded:
-                    if trajectory_id in visited or trajectory_id in referenced:
+                if trajectory_id is not None and trajectory_id in embedded[part]:
+                    if trajectory_id in visited or trajectory_id in referenced[part]:
                         continue
-                    referenced.add(trajectory_id)
+                    referenced[part].add(trajectory_id)
                     _emit_trajectory(
                         builder,
-                        embedded[trajectory_id],
-                        prefix=f"{prefix}sub.{_identifier(trajectory_id)}.",
+                        embedded[part][trajectory_id],
+                        prefix=f"{part_prefix}sub.{_identifier(trajectory_id)}.",
                         parent_step_id=sub_parent,
                         trial=None,
                         success_threshold=success_threshold,
-                        location=f"{location}.subagent_trajectories[{trajectory_id}]",
+                        location=f"{part_location}.subagent_trajectories[{trajectory_id}]",
                         visited=visited | {trajectory_id},
                         step_mode=step_mode,
                     )
@@ -404,20 +436,23 @@ def _emit_trajectory(
                     )
         last_time = builder.clock_ns
 
-    for trajectory_id, sub in embedded.items():
-        if trajectory_id not in referenced and trajectory_id not in visited:
-            _emit_trajectory(
-                builder,
-                sub,
-                prefix=f"{prefix}sub.{_identifier(trajectory_id)}.",
-                parent_step_id=root_id,
-                trial=None,
-                success_threshold=success_threshold,
-                location=f"{location}.subagent_trajectories[{trajectory_id}]",
-                visited=visited | {trajectory_id},
-                step_mode=step_mode,
-            )
-            last_time = builder.clock_ns
+    for (part_prefix, _, part_location), subs, seen in zip(
+        segments, embedded, referenced, strict=True
+    ):
+        for trajectory_id, sub in subs.items():
+            if trajectory_id not in seen and trajectory_id not in visited:
+                _emit_trajectory(
+                    builder,
+                    sub,
+                    prefix=f"{part_prefix}sub.{_identifier(trajectory_id)}.",
+                    parent_step_id=root_id,
+                    trial=None,
+                    success_threshold=success_threshold,
+                    location=f"{part_location}.subagent_trajectories[{trajectory_id}]",
+                    visited=visited | {trajectory_id},
+                    step_mode=step_mode,
+                )
+                last_time = builder.clock_ns
 
     if not builder.synthetic:
         root_end = (
@@ -441,8 +476,12 @@ def map_trajectory(
     trial: TrialResult | None = None,
     success_threshold: float = 1.0,
     step_mode: str = "inference",
+    continuations: Sequence[tuple[object, str]] = (),
 ) -> AtifImport:
     """Map one decoded root trajectory to source records; pure, with no filesystem access.
+
+    ``continuations`` are the decoded later segments of the same run with their locations, in
+    ``continued_trajectory_ref`` order; their agent steps join the root trajectory's trace.
 
     ``step_mode`` ``"inference"`` (the ATIF meaning) maps each agent step to one model
     inference; ``"tool-call"`` is for writers that record one tool call per agent step, such as
@@ -461,13 +500,28 @@ def map_trajectory(
             "pass ATIF trajectory files, one root trajectory per file",
         )
     _check_version(document, location)
+    segments: list[tuple[Mapping[str, object], str]] = []
+    for segment, segment_location in continuations:
+        if not isinstance(segment, Mapping):
+            raise format_error(
+                "invalid_atif_trajectory",
+                segment_location,
+                "a trajectory file must contain one JSON object",
+                "pass ATIF trajectory files, one root trajectory per file",
+            )
+        _check_version(segment, segment_location)
+        segments.append((segment, segment_location))
     trace_source = (
         _string(document.get("session_id"))
         or _string(document.get("trajectory_id"))
         or fallback_trace_id
     )
     trace_id = _identifier(trace_source)
-    steps = _agent_steps(_list(document.get("steps")))
+    steps = [
+        step
+        for segment in (document, *(segment for segment, _ in segments))
+        for step in _agent_steps(_list(segment.get("steps")))
+    ]
     synthetic = any(_parse_time_ns(step.get("timestamp")) is None for step in steps)
     first_time = (
         None
@@ -520,6 +574,7 @@ def map_trajectory(
         location=location,
         visited=set(),
         step_mode=step_mode,
+        continuations=segments,
     )
     return AtifImport(tuple(builder.records), tuple(builder.warnings))
 
@@ -595,6 +650,59 @@ def _identical_copies(files: list[Path], root: Path) -> tuple[set[Path], list[Is
     return skipped, warnings
 
 
+def _file_key(path: Path) -> tuple[int, int]:
+    info = path.stat()
+    return info.st_dev, info.st_ino
+
+
+def _continuations(
+    file: Path, document: object, location: str, root: Path
+) -> tuple[list[tuple[object, str]], list[Issue]]:
+    """Follow ``continued_trajectory_ref`` from a trajectory to the later segments of its run.
+
+    Harbor's Terminus-2 agent with ``linear_history`` starts a new file after each context
+    summarization: ``trajectory.json`` names ``trajectory.cont-1.json``, which names
+    ``trajectory.cont-2.json``, and so on. Only a plain file name next to the referencing file
+    is followed, so a reference cannot leave the run's directory or reach another trial's
+    ``trajectory.json``, which the directory import reads as a root of its own.
+    """
+
+    segments: list[tuple[object, str]] = []
+    warnings: list[Issue] = []
+    # Compared by file identity, so another spelling of a file read before (on a
+    # case-insensitive file system, say) cannot count its steps twice.
+    seen = {_file_key(file)}
+    current, current_location = document, location
+    while isinstance(current, Mapping):
+        reference = _string(current.get("continued_trajectory_ref"))
+        if reference is None:
+            break
+        name = reference.removeprefix("./")
+        path = file.parent / name
+        if "/" in name or "\\" in name or name in {"", ".", ".."}:
+            problem = "is not a file name next to this trajectory"
+        elif not path.is_file():
+            problem = "names a file that was not found next to this trajectory"
+        elif (key := _file_key(path)) in seen:
+            problem = "returns to a file already read for this run"
+        else:
+            seen.add(key)
+            current_location = f"file[{path.relative_to(root).as_posix()}]"
+            current = _read_json(path, current_location)
+            segments.append((current, current_location))
+            continue
+        warnings.append(
+            _warning(
+                "atif_continuation_not_followed",
+                f"{current_location}.continued_trajectory_ref",
+                f"continued_trajectory_ref {problem}, so later steps of this run are missing",
+                "keep each continuation file next to the trajectory that references it",
+            )
+        )
+        break
+    return segments, warnings
+
+
 def _trial_for(trajectory: Path) -> TrialResult | None:
     if not _in_trial(trajectory):
         return None
@@ -628,13 +736,16 @@ def read_atif(
     for file in (file for file in files if file not in skipped):
         relative = file.relative_to(root).as_posix()
         location = f"file[{relative}]"
+        document = _read_json(file, location)
+        continuations, chain_warnings = _continuations(file, document, location, root)
         imported = map_trajectory(
-            _read_json(file, location),
+            document,
             location=location,
             fallback_trace_id=relative.removesuffix(f"/{TRAJECTORY_FILE_NAME}"),
             trial=_trial_for(file),
             success_threshold=success_threshold,
             step_mode=step_mode,
+            continuations=continuations,
         )
         trace_id = str(imported.records[0].data["trace_id"])
         if trace_id in seen:
@@ -653,4 +764,5 @@ def read_atif(
             for record in imported.records
         )
         warnings.extend(imported.warnings)
+        warnings.extend(chain_warnings)
     return AtifImport(tuple(records), tuple(warnings))

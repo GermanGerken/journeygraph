@@ -413,3 +413,96 @@ def test_kit_trajectories_in_inference_mode_get_a_hint() -> None:
 def test_unknown_step_mode_is_rejected() -> None:
     with pytest.raises(ValueError, match="step_mode"):
         map_trajectory(_kit_trajectory(), location="f", fallback_trace_id="t", step_mode="steps")
+
+
+def test_continuation_segments_join_the_root_trace() -> None:
+    # Arrange
+    sub = _trajectory([_agent_step(1, [])], trajectory_id="helper")
+    first = _trajectory(
+        [
+            _agent_step(
+                1, ["exec"], timestamp="2026-01-01T00:00:01Z", metrics={"prompt_tokens": 100}
+            )
+        ],
+        subagent_trajectories=[sub],
+        continued_trajectory_ref="trajectory.cont-1.json",
+    )
+    copied = _agent_step(
+        1,
+        ["exec"],
+        timestamp="2026-01-01T00:00:01Z",
+        metrics={"prompt_tokens": 100},
+        is_copied_context=True,
+    )
+    second = _trajectory(
+        [
+            copied,
+            _agent_step(2, [], timestamp="2026-01-01T00:00:04Z", metrics={"prompt_tokens": 300}),
+        ],
+        session_id="task-a__run1__agent-cont-1",
+        subagent_trajectories=[sub],
+    )
+
+    # Act
+    imported = map_trajectory(
+        first, location="file[t]", fallback_trace_id="t", continuations=[(second, "file[c]")]
+    )
+
+    # Assert
+    records = {record.data["step_id"]: record for record in imported.records}
+    assert list(records) == [
+        "agent",
+        "step-1",
+        "step-1.call-1",
+        "cont-1.step-2",
+        "sub.helper.agent",
+        "sub.helper.step-1",
+        "cont-1.sub.helper.agent",
+        "cont-1.sub.helper.step-1",
+    ]
+    assert {record.data["trace_id"] for record in imported.records} == {"task-a__run1__agent"}
+    assert records["cont-1.step-2"].data["parent_step_id"] == "agent"
+    assert records["cont-1.step-2"].location == "file[c].steps[2]"
+    assert records["step-1"].data["duration_ms"] == Decimal("3000.000")
+    assert sum(int(r.data.get("input_tokens", 0)) for r in imported.records) == 400
+    assert not imported.warnings
+
+
+def test_a_chain_without_step_metrics_keeps_no_totals() -> None:
+    # Arrange
+    first = _trajectory([_agent_step(1, [])], final_metrics={"total_prompt_tokens": 900})
+    totals = _trajectory([_agent_step(2, [])], final_metrics={"total_prompt_tokens": 1900})
+    bare = _trajectory([_agent_step(2, [])])
+
+    # Act
+    with_totals = map_trajectory(
+        first, location="file[t]", fallback_trace_id="t", continuations=[(totals, "file[c]")]
+    )
+    without_totals = map_trajectory(
+        _trajectory([_agent_step(1, [])]),
+        location="file[t]",
+        fallback_trace_id="t",
+        continuations=[(bare, "file[c]")],
+    )
+
+    # Assert
+    assert "input_tokens" not in with_totals.records[0].data
+    assert "atif_continuation_totals" in {warning.code for warning in with_totals.warnings}
+    assert "atif_continuation_totals" not in {warning.code for warning in without_totals.warnings}
+
+
+@pytest.mark.parametrize(
+    ("segment", "code"),
+    [
+        ([], "invalid_atif_trajectory"),
+        ({"schema_version": "ATIF-v2.0", "agent": {}, "steps": []}, "unsupported_atif_version"),
+    ],
+)
+def test_an_unusable_continuation_is_rejected(segment: object, code: str) -> None:
+    with pytest.raises(FormatError, match=code):
+        map_trajectory(
+            _trajectory([_agent_step(1, [])]),
+            location="file[t]",
+            fallback_trace_id="t",
+            continuations=[(segment, "file[c]")],
+        )

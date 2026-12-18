@@ -240,3 +240,64 @@ def test_a_kit_run_folder_with_exported_copies_compares_task_by_task(
     diff = read_json(tmp_path / "diff" / "diff.json")
     assert diff["metrics"]["mean_score"]["delta"] == 0.25
     assert _CONTENT_SENTINEL not in result.stdout + result.stderr
+
+
+def test_validate_joins_a_continued_trajectory_into_one_trace(
+    cli: Callable[..., CommandResult], tmp_path: Path
+) -> None:
+    # Arrange
+    agent_dir = tmp_path / "job" / "task-c__3" / "agent"
+    agent_dir.mkdir(parents=True)
+    names = ["trajectory.json", "trajectory.cont-1.json", "trajectory.cont-2.json"]
+    for number, name in enumerate(names):
+        steps: list[dict[str, object]] = []
+        if number:
+            steps.append(
+                {
+                    "step_id": 1,
+                    "source": "agent",
+                    "message": _CONTENT_SENTINEL,
+                    "is_copied_context": True,
+                }
+            )
+        steps.append(
+            {
+                "step_id": 2,
+                "timestamp": f"2026-12-01T10:0{number}:00Z",
+                "source": "agent",
+                "message": _CONTENT_SENTINEL,
+                "tool_calls": [
+                    {
+                        "tool_call_id": "c",
+                        "function_name": "exec",
+                        "arguments": {"c": _CONTENT_SENTINEL},
+                    }
+                ],
+                "metrics": {"prompt_tokens": 100 * (number + 1)},
+            }
+        )
+        document: dict[str, object] = {
+            "schema_version": "ATIF-v1.7",
+            "session_id": "task-c__3" + (f"-cont-{number}" if number else ""),
+            "agent": {"name": "terminus-2", "version": "2"},
+            "steps": steps,
+        }
+        if number + 1 < len(names):
+            document["continued_trajectory_ref"] = names[number + 1]
+        (agent_dir / name).write_text(json.dumps(document), encoding="utf-8")
+    normalized = tmp_path / "normalized.jsonl"
+
+    # Act
+    result = cli("validate", tmp_path / "job", "--format", "atif", "--normalized-out", normalized)
+
+    # Assert
+    result.assert_exit(0)
+    assert_no_traceback(result)
+    assert "valid: 7 event(s), 1 trace(s)" in result.stdout
+    assert "[atif_continuation" not in result.stdout
+    text = normalized.read_text(encoding="utf-8")
+    assert _CONTENT_SENTINEL not in text
+    rows = [json.loads(line) for line in text.splitlines()]
+    assert {row["trace_id"] for row in rows} == {"task-c__3"}
+    assert sum(row.get("input_tokens", 0) for row in rows) == 600
+    assert "cont-2.step-2.call-1" in {row["step_id"] for row in rows}

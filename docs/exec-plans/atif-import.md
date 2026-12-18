@@ -2,7 +2,8 @@
 
 Status: **implemented and merged in #50** (2026-12-03); owner chose option A for all three
 decisions. Released in 0.6.0. Amended by #59 (one tool call per agent step), released in
-0.7.0, and by #69 (identical exported copies), released in 0.8.0.
+0.7.0, by #69 (identical exported copies), released in 0.8.0, and by #98 (continued
+trajectories), not yet released.
 
 ## Purpose and observable outcome
 
@@ -182,3 +183,33 @@ ten real trials the copies were byte-identical to the originals. Users had to kn
 - Tests: integration (identical copy kept once from the trial with its score; identical files
   in two trials stay an error; the earlier duplicate test now uses a different file) and a
   functional `diff` over two kit-style run folders.
+
+## Amendment: continued trajectories
+
+Added on 2026-12-18 in #98. A check of the importer against RFC 0001 and Harbor's Terminus-2
+agent found that runs split across files lost data. With `linear_history`, Terminus-2 writes
+`trajectory.json` until the first context summarization, then `trajectory.cont-1.json`, and so
+on; each file names the next in `continued_trajectory_ref`, has its own `session_id`
+(`<run>-cont-<n>`), and repeats earlier steps marked `is_copied_context`. The directory import
+read only `trajectory.json`. On a synthetic three-call run, 800 prompt tokens and $0.03 were
+reported as 100 tokens and $0.01, with no warning.
+
+- **Owner's decision (2026-12-18): join the segments**, rather than only warning about them.
+- **One trace per run.** The reader follows the chain from each `trajectory.json`; the agent
+  steps of every segment go under the first file's root, with the first file's `trace_id`.
+  Step ids of later segments are prefixed `cont-<n>.`, and embedded subagents resolve within
+  their own segment, so ids stay unique. Copied context is skipped as before, so nothing is
+  counted twice. Step times and durations run across segment boundaries.
+- **Only file names next to the referencing file.** A reference with a path, to a missing
+  file, or back to a file already read stops the chain with an `atif_continuation_not_followed`
+  warning. The rule keeps a reference inside the run's directory and away from another trial's
+  `trajectory.json`, which the directory import reads as a root of its own.
+- **No `final_metrics` totals for a chain.** The RFC defines them per trajectory, while a
+  writer may count the run so far, so neither summing nor picking a segment is safe. When no
+  agent step carries `metrics`, the root gets no totals and an `atif_continuation_totals`
+  warning. Terminus-2 writes step metrics, so this does not affect it.
+- Tests: unit (segments join one trace with prefixed ids, per-segment subagents, durations
+  across the boundary; no totals for a chain without step metrics; an unusable continuation is
+  a format error), integration (a Terminus-2 style trial with two continuations is one trace
+  with every segment's tokens and the trial outcome; four kinds of unusable reference are
+  warned), and a functional `validate` of a continued trajectory through the CLI.
