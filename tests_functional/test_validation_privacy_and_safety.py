@@ -533,3 +533,74 @@ def test_decode_and_invalid_unicode_failures_use_validation_exit_code(
     assert_no_traceback(decode_result)
     assert_no_traceback(unicode_result)
     assert not (tmp_path / "report").exists()
+
+
+_SPREADSHEET_HEADER = (
+    "schema_version,trace_id,step_id,timestamp,operation_type,duration_ms,status,component\n"
+)
+
+
+def test_an_unclosed_csv_quote_is_an_error_instead_of_lost_rows(
+    cli: Callable[..., CommandResult], tmp_path: Path
+) -> None:
+    # Arrange: the quote opened in row 3 is never closed.
+    input_path = tmp_path / "unclosed-quote.csv"
+    input_path.write_text(
+        _SPREADSHEET_HEADER
+        + "1.0,t1,s1,2026-01-01T00:00:00Z,request,1,ok,start\n"
+        + '1.0,t1,s2,2026-01-01T00:00:01Z,tool,1,ok,"search\n'
+        + "1.0,t2,s1,2026-01-01T00:00:02Z,request,1,ok,start\n",
+        encoding="utf-8",
+    )
+
+    # Act
+    result = cli("validate", input_path)
+
+    # Assert
+    result.assert_exit(2)
+    assert not result.stdout.strip()
+    assert "[malformed_csv] row 3:" in result.stderr
+    assert_no_traceback(result)
+
+
+def test_a_spreadsheet_export_with_empty_rows_validates(
+    cli: Callable[..., CommandResult], tmp_path: Path
+) -> None:
+    # Arrange: rows of empty cells below the data, as spreadsheet exports write them.
+    input_path = tmp_path / "export.csv"
+    input_path.write_text(
+        _SPREADSHEET_HEADER
+        + "1.0,t1,s1,2026-01-01T00:00:00Z,request,1,ok,start\n"
+        + "1.0,t1,s2,2026-01-01T00:00:01Z,tool,1,ok,search\n"
+        + ",,,,,,,\n,,,,,,,\n",
+        encoding="utf-8",
+    )
+
+    # Act
+    result = cli("validate", input_path)
+
+    # Assert
+    result.assert_exit(0)
+    assert "valid: 2 event(s), 1 trace(s)" in result.stdout
+
+
+def test_csv_error_locations_count_blank_rows(
+    cli: Callable[..., CommandResult], tmp_path: Path
+) -> None:
+    # Arrange: the negative duration is in row 5 of the file, after two blank rows.
+    input_path = tmp_path / "blank-rows.csv"
+    input_path.write_text(
+        _SPREADSHEET_HEADER
+        + "\n\n"
+        + "1.0,t1,s1,2026-01-01T00:00:00Z,request,1,ok,start\n"
+        + "1.0,t1,s2,2026-01-01T00:00:01Z,tool,-1,ok,search\n",
+        encoding="utf-8",
+    )
+
+    # Act
+    result = cli("validate", input_path)
+
+    # Assert
+    result.assert_exit(2)
+    assert "row 5.duration_ms" in result.stderr
+    assert_no_traceback(result)

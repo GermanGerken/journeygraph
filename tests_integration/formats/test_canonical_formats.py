@@ -361,3 +361,69 @@ def test_jsonl_decode_failures_are_format_errors(
     # Act / Assert
     with pytest.raises(FormatError, match=expected_code):
         validate_file(input_path, input_format="jsonl")
+
+
+_CSV_HEADER = (
+    "schema_version,trace_id,step_id,timestamp,operation_type,duration_ms,status,component\n"
+)
+
+
+def _csv_row(step: str, component: str = "start") -> str:
+    return f"1.0,t,{step},2026-01-01T00:00:00Z,request,1,ok,{component}\n"
+
+
+@pytest.mark.parametrize("bad_component", ['"search', '"search"ing'])
+def test_csv_quoting_errors_name_their_row_instead_of_swallowing_rows(
+    tmp_path: Path, bad_component: str
+) -> None:
+    # Arrange: before strict parsing, an unclosed quote read the rest of the file into one cell.
+    input_path = tmp_path / "quoting.csv"
+    input_path.write_text(
+        _CSV_HEADER + _csv_row("s1") + _csv_row("s2", bad_component) + _csv_row("s3"),
+        encoding="utf-8",
+    )
+
+    # Act / Assert
+    with pytest.raises(FormatError, match=r"\[malformed_csv\] row 3: "):
+        validate_file(input_path, input_format="csv")
+
+
+@pytest.mark.parametrize("canonical", [True, False])
+def test_csv_skips_blank_rows_and_numbers_rows_as_a_spreadsheet_does(
+    tmp_path: Path, canonical: bool
+) -> None:
+    # Arrange: rows 2 and 3 are blank, row 5 spans two lines, and row 7 holds only empty
+    # cells, as spreadsheet exports write them.
+    input_path = tmp_path / "spreadsheet.csv"
+    input_path.write_text(
+        _CSV_HEADER
+        + "\n"
+        + ",,,,,,,\n"
+        + _csv_row("s1")
+        + _csv_row("s2", '"two\nlines"')
+        + _csv_row("s3")
+        + ",,,,,,,,,,\n",
+        encoding="utf-8",
+    )
+
+    # Act
+    records = read_records(input_path, "csv", canonical=canonical)
+
+    # Assert
+    assert [record.location for record in records] == ["row 4", "row 5", "row 6"]
+    assert [record.data["step_id"] for record in records] == ["s1", "s2", "s3"]
+    assert records[1].data["component"] == "two\nlines"
+
+
+def test_a_short_csv_row_leaves_its_last_columns_empty(tmp_path: Path) -> None:
+    # Arrange
+    input_path = tmp_path / "short.csv"
+    input_path.write_text(
+        _CSV_HEADER + "1.0,t,s1,2026-01-01T00:00:00Z,request,1,ok\n", encoding="utf-8"
+    )
+
+    # Act
+    records = read_records(input_path, "csv")
+
+    # Assert
+    assert records[0].data["component"] is None
