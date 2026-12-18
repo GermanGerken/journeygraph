@@ -10,6 +10,9 @@ changes may occur in minor versions, but they must be called out with migration 
 
 ### Fixed
 
+- OTLP input maps the OpenTelemetry GenAI operation `retrieval` (`gen_ai.operation.name`) to
+  the `retriever` operation type, as OpenInference `RETRIEVER` spans already were. Retrieval
+  spans used to keep their span kind and appeared as `client` steps.
 - OTLP/JSON input accepts `doubleValue` attributes encoded as strings, as the protobuf JSON
   mapping allows: decimal strings and `"NaN"`, `"Infinity"`, and `"-Infinity"`. The
   OpenTelemetry Collector writes non-finite doubles this way, and one such attribute, even
