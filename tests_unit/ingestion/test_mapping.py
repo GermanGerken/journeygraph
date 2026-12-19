@@ -457,3 +457,16 @@ def test_indexed_paths_read_array_elements_and_count_the_array_as_used() -> None
     assert "parent_step_id" not in mapped.records[2].data
     assert mapped.ignored_path_count == 0
     assert parse_path("ancestors[-1]").key_prefix == ("ancestors",)
+
+
+def test_null_metadata_source_values_leave_the_key_absent() -> None:
+    # Arrange: CSV cells and Parquet columns hold null where a record lacks the value.
+    mapping = parse_mapping(_mapping('[metadata]\nenvironment = "env.name"\n'))
+    records = [_record(_base(env={"name": None})), _record(_base(env={"name": "prod"}), 1)]
+
+    # Act
+    mapped = apply_mapping(records, mapping)
+
+    # Assert
+    assert "metadata" not in mapped.records[0].data
+    assert mapped.records[1].data["metadata"] == {"environment": "prod"}
