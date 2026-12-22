@@ -8,6 +8,18 @@ changes may occur in minor versions, but they must be called out with migration 
 
 ## Unreleased
 
+### Fixed
+
+- The ATIF importer counts the reward of a Harbor trial that ended with an exception when Harbor
+  does. Every such trial had the outcome `unknown`, also one that reached the agent timeout and was
+  graded. The import now follows Harbor's `reward_valid`, or its exception classes for older
+  results: a timeout or a context limit keeps its reward, an environment, provider, or verifier
+  failure does not. Success rates and mean scores change for runs with such trials, so re-analyze
+  both sides before a `diff`.
+- Harbor trials that have a `result.json` but no trajectory are no longer left out silently. The
+  importer counts them in one `atif_missing_trajectory` warning, and `diff` prints it for each
+  side.
+
 ## [0.8.2] - 2026-12-22
 
 ### Fixed

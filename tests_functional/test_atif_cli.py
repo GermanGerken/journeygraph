@@ -118,6 +118,42 @@ def test_diff_compares_two_harness_runs_step_by_step(
     assert "Success among known outcomes moved from 100% to 0%" in result.stdout
 
 
+def test_diff_names_trials_without_a_trajectory_and_counts_graded_timeouts(
+    cli: Callable[..., CommandResult], tmp_path: Path
+) -> None:
+    # Arrange: in the candidate one trial timed out and was graded, and one never started.
+    trials = {f"task-{number}__b": (1.0, ["exec"]) for number in range(4)}
+    baseline = _write_run(tmp_path / "baseline", trials)
+    candidate = _write_run(tmp_path / "candidate", trials)
+    timed_out = candidate / "task-0__b" / "result.json"
+    document = json.loads(timed_out.read_text(encoding="utf-8"))
+    document["verifier_result"]["rewards"]["reward"] = 0.0
+    document["exception_info"] = {
+        "exception_type": "AgentTimeoutError",
+        "exception_message": _CONTENT_SENTINEL,
+    }
+    timed_out.write_text(json.dumps(document), encoding="utf-8")
+    not_started = candidate / "task-4__b"
+    not_started.mkdir()
+    (not_started / "result.json").write_text(
+        json.dumps({"trial_name": "task-4__b", "exception_info": {"exception_type": "ApiError"}}),
+        encoding="utf-8",
+    )
+    output_dir = tmp_path / "diff"
+
+    # Act
+    result = cli("diff", baseline, candidate, "--format", "atif", "--output-dir", output_dir)
+
+    # Assert
+    result.assert_exit(0)
+    assert_no_traceback(result)
+    assert "warning: candidate: [atif_missing_trajectory]" in result.stdout
+    assert "warning: baseline:" not in result.stdout
+    assert _CONTENT_SENTINEL not in result.stdout
+    success = read_json(output_dir / "diff.json")["outcomes"]["known_success"]
+    assert (success["baseline"], success["candidate"]) == (1.0, 0.75)
+
+
 def test_success_threshold_without_atif_is_a_usage_error(
     cli: Callable[..., CommandResult], tmp_path: Path
 ) -> None:

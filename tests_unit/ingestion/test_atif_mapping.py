@@ -293,7 +293,7 @@ def test_final_metrics_go_on_the_root_only_without_step_metrics() -> None:
     assert "input_tokens" not in root_with
 
 
-def test_parse_trial_result_reads_reward_and_ignores_failed_trials() -> None:
+def test_parse_trial_result_reads_the_task_times_and_reward() -> None:
     # Arrange
     ok = {
         "task_name": "task-a",
@@ -302,17 +302,68 @@ def test_parse_trial_result_reads_reward_and_ignores_failed_trials() -> None:
         "verifier_result": {"rewards": {"reward": 0.75}},
         "exception_info": None,
     }
-    failed = {**ok, "exception_info": {"exception_type": "RuntimeError"}}
 
     # Act
-    parsed_ok, parsed_failed = parse_trial_result(ok), parse_trial_result(failed)
+    parsed = parse_trial_result(ok)
 
     # Assert
-    assert parsed_ok == TrialResult(
+    assert parsed == TrialResult(
         "task-a", 1_767_225_600_000_000_000, 1_767_225_660_000_000_000, 0.75
     )
-    assert parsed_failed.reward is None
     assert parse_trial_result("not an object") == TrialResult(None, None, None, None)
+
+
+@pytest.mark.parametrize(
+    ("fields", "counts"),
+    [
+        ({"exception_info": {"exception_type": "AgentTimeoutError"}}, True),
+        ({"exception_info": {"exception_type": "SomeNewError"}}, True),
+        ({"exception_info": {"exception_type": ["ApiError"]}}, True),
+        ({"exception_info": {"exception_type": "ApiRateLimitError"}}, False),
+        ({"exception_info": {"exception_type": "CancelledError"}}, False),
+        ({"exception_info": {"exception_type": "ApiError"}, "reward_valid": True}, True),
+        ({"exception_info": {"exception_type": "AgentTimeoutError"}, "reward_valid": False}, False),
+        (
+            {
+                "exception_info": {
+                    "exception_type": "ApiError",
+                    "policy_override": {"has_valid_reward": True},
+                }
+            },
+            True,
+        ),
+        (
+            {
+                "exception_info": {
+                    "exception_type": "AgentTimeoutError",
+                    "policy_override": {"has_valid_reward": False},
+                }
+            },
+            False,
+        ),
+        (
+            {
+                "exception_info": None,
+                "step_results": [
+                    {},
+                    {"exception_info": {"exception_type": "VerifierTimeoutError"}},
+                ],
+            },
+            False,
+        ),
+    ],
+)
+def test_a_trial_with_an_exception_keeps_its_reward_when_harbor_counts_it(
+    fields: dict[str, object], counts: bool
+) -> None:
+    # Arrange
+    document = {"task_name": "task-a", "verifier_result": {"rewards": {"reward": 0.75}}, **fields}
+
+    # Act
+    parsed = parse_trial_result(document)
+
+    # Assert
+    assert parsed.reward == (0.75 if counts else None)
 
 
 _IDENTIFIER_CHARACTERS = set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._:-")

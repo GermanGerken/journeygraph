@@ -73,6 +73,34 @@ def test_a_harbor_job_directory_becomes_one_trace_per_trial(tmp_path: Path) -> N
     assert "atif_synthetic_time" in {warning.code for warning in dataset.warnings}
 
 
+def test_harbor_trials_without_a_trajectory_are_counted_in_one_warning(tmp_path: Path) -> None:
+    # Arrange: two of five trials broke before the agent wrote a trajectory. The job's own result,
+    # a file inside a trial, and an unreadable file are not trials.
+    job = _job(tmp_path) / "dev"
+    for name in ("broken__ddd", "broken__eee"):
+        (job / name).mkdir()
+        (job / name / "result.json").write_text(json.dumps({"trial_name": name}), encoding="utf-8")
+    for name in ("roof-check__aaa", "roof-check__bbb", "cable-sizing__ccc"):
+        path = job / name / "result.json"
+        document = json.loads(path.read_text(encoding="utf-8")) | {"trial_name": name}
+        path.write_text(json.dumps(document), encoding="utf-8")
+    (job / "result.json").write_text(json.dumps({"n_total_trials": 5}), encoding="utf-8")
+    nested = job / "broken__ddd" / "artifacts"
+    nested.mkdir()
+    (nested / "result.json").write_text(json.dumps({"trial_name": "inner"}), encoding="utf-8")
+    (job / "notes").mkdir()
+    (job / "notes" / "result.json").write_text("{", encoding="utf-8")
+
+    # Act
+    dataset = validate_file(job, input_format="atif")
+
+    # Assert
+    warnings = [item for item in dataset.warnings if item.code == "atif_missing_trajectory"]
+    assert len(dataset.traces) == 3
+    assert len(warnings) == 1
+    assert "2 of 5 Harbor trial(s)" in warnings[0].message
+
+
 def test_the_success_threshold_moves_partial_rewards_to_success(tmp_path: Path) -> None:
     # Arrange
     job = _job(tmp_path)

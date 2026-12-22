@@ -419,8 +419,13 @@ figures are unavailable. Paths, sequences, loops, and outcome associations remai
 **Harbor outcomes.** When a trajectory is at `<trial>/agent/trajectory.json` and
 `<trial>/result.json` exists, the root gets the outcome `success` when
 `verifier_result.rewards.reward` is at or above `--success-threshold` (default `1.0`) and
-`failure` below it. A trial without a numeric reward, or with `exception_info`, has no explicit
-outcome and is reconciled as `unknown`. The trial's `task_name` (else the trial directory name
+`failure` below it. A trial without a numeric reward has no explicit outcome and is reconciled as
+`unknown`. For a trial with an exception the import follows Harbor: its `reward_valid` when the
+file has it, else the exception type. The reward counts after an exception that belongs to the
+agent's own run, such as `AgentTimeoutError`, or one that Harbor does not classify; after an
+environment, provider, or verifier failure, or a cancelled trial, the outcome is `unknown` (Harbor
+v0.31.0 classification). Trials that have a `result.json` but no trajectory are not imported; one
+`atif_missing_trajectory` warning counts them, and `diff` prints it for each side. The trial's `task_name` (else the trial directory name
 before `__`) becomes metadata `workflow`, so `--cohort-key workflow` compares per task. A
 reward from 0 to 1 is also kept as the root's evaluation `score`, rounded to 12 decimals, so
 `diff` compares mean scores without a threshold.
