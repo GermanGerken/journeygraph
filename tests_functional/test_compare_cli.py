@@ -187,7 +187,7 @@ def test_the_suggestion_quotes_paths_and_is_left_out_for_a_selection(
     selected = cli("compare", "old run", "new", "--agent", "my-agent", cwd=tmp_path)
 
     # Assert
-    assert "journeygraph diff 'old run' new --format atif" in result.stdout
+    assert "journeygraph diff 'old run' new --format atif --output-dir diff\n" in result.stdout
     selected.assert_exit(0)
     assert "journeygraph diff" not in selected.stdout
 

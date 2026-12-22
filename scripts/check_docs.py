@@ -1,4 +1,4 @@
-"""Check durable documentation, local links, schemas, workflows, the demo, and an example."""
+"""Check durable documentation, local links, schemas, workflows, the demo, and two examples."""
 
 from __future__ import annotations
 
@@ -52,6 +52,11 @@ REQUIRED_FILES = (
     "test-data/schemas/provenance-v1.schema.json",
 )
 LOCAL_LINK = re.compile(r"\[[^]]+\]\((?!https?://|mailto:|#)(?P<target>[^)]+)\)")
+# The README is also the PyPI page, where a relative link or image does not work.
+REPOSITORY_LINK = re.compile(
+    r"\]\(https://(?:github\.com/GermanGerken/journeygraph/blob|"
+    r"raw\.githubusercontent\.com/GermanGerken/journeygraph)/main/(?P<target>[^)#]+)"
+)
 PUBLIC_ISSUE_URL = re.compile(r"https://github\.com/GermanGerken/journeygraph/issues/[1-9][0-9]*")
 # A step's `uses:` either opens the list item (`- uses: ...`) or follows another key.
 EXTERNAL_ACTION = re.compile(
@@ -62,6 +67,14 @@ AGENT_REGRESSION_EXAMPLE = Path("examples/agent-regression")
 DOCUMENTED_CHECK = re.compile(
     r"exits with code (?P<code>\d+) and prints:\n\n```text\n(?P<output>.*?)```", re.DOTALL
 )
+HARBOR_COMPARE_EXAMPLE = Path("examples/harbor-compare")
+# These files show the output of `journeygraph compare` for the example, or the first part of it.
+HARBOR_COMPARE_DOCUMENTS = (
+    "README.md",
+    "docs/cli.md",
+    "examples/harbor-compare/README.md",
+)
+DOCUMENTED_COMPARE = re.compile(r"```text\n(?P<output>baseline: .*?)```", re.DOTALL)
 
 
 def _error(message: str) -> None:
@@ -88,6 +101,13 @@ def _check_markdown_links() -> list[str]:
             target = (markdown.parent / raw_target).resolve()
             if not target.exists():
                 failures.append(f"{relative} -> {raw_target}")
+            elif relative == Path("README.md"):
+                failures.append(f"{relative} -> {raw_target} (PyPI needs the full URL)")
+        failures.extend(
+            f"{relative} -> {match.group('target')}"
+            for match in REPOSITORY_LINK.finditer(text)
+            if not (ROOT / match.group("target")).exists()
+        )
     return failures
 
 
@@ -608,6 +628,38 @@ def _check_agent_regression_example() -> list[str]:
     return failures
 
 
+def _check_harbor_compare_example() -> list[str]:
+    """Run the harbor-compare example and compare `compare` with what the documents show."""
+
+    outputs = []
+    try:
+        with tempfile.TemporaryDirectory() as directory:
+            steps = [[str(ROOT / HARBOR_COMPARE_EXAMPLE / "make_jobs.py"), "out"]]
+            steps += [
+                ["-m", "journeygraph", "compare", "out/old", f"out/{candidate}"]
+                for candidate in ("new", "old-again")
+            ]
+            for step in steps:
+                completed = _run_python(step, cwd=Path(directory))
+                if completed.returncode != 0:
+                    return [f"{HARBOR_COMPARE_EXAMPLE} failed: {completed.stderr.strip()}"]
+                outputs.append(completed.stdout)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        return [f"{HARBOR_COMPARE_EXAMPLE} could not run: {error}"]
+    failures: list[str] = []
+    for relative in HARBOR_COMPARE_DOCUMENTS:
+        text = (ROOT / relative).read_text(encoding="utf-8")
+        documented = [match.group("output") for match in DOCUMENTED_COMPARE.finditer(text)]
+        if not documented:
+            failures.append(f"{relative} must show the output of journeygraph compare")
+        failures.extend(
+            f"{relative}: journeygraph compare output differs from the example's:\n{block}"
+            for block in documented
+            if not any(output.startswith(block) for output in outputs[1:])
+        )
+    return failures
+
+
 def _run_python(arguments: list[str], *, cwd: Path) -> subprocess.CompletedProcess[str]:
     """Run this interpreter with a fixed argument vector and no shell."""
 
@@ -635,6 +687,7 @@ def main() -> int:
     failures.extend(_check_ci_workflow())
     failures.extend(_check_demo())
     failures.extend(_check_agent_regression_example())
+    failures.extend(_check_harbor_compare_example())
     if failures:
         for failure in failures:
             _error(failure)

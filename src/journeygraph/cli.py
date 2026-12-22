@@ -529,7 +529,7 @@ def _run_compare(args: argparse.Namespace) -> int:
     if args.agent is None and args.model is None and all(side["trajectories"] for side in sides):
         paths = " ".join(shlex.quote(path.as_posix()) for path in (args.baseline, args.candidate))
         print("\nTo see which steps changed:")
-        print(f"  journeygraph diff {paths} --format atif --cohort-key workflow --output-dir diff")
+        print(f"  journeygraph diff {paths} --format atif --output-dir diff")
     if args.json_out is not None:
         write_text_file(args.json_out, serialize_analysis(payload), force=args.force)
         print(f"JSON: {args.json_out}")

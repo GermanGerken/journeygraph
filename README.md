@@ -1,32 +1,71 @@
 # JourneyGraph
 
-Compare AI agent runs between versions: what changed in paths, tool calls, errors, retries,
-cost, and outcomes across thousands of traces. Local-first graph analytics for agent traces
-and event data.
+**Your new agent version scored higher. Is it better, or is it noise?** JourneyGraph compares AI
+agent runs between versions: success, cost, time, and tokens with a verdict for each, then the steps,
+tool calls, and errors that changed. Local-first: no account, no API key, no telemetry.
+
+## Compare two Harbor jobs
+
+Give it two [Harbor](https://github.com/harbor-framework/harbor) job directories that ran the same
+tasks (Python 3.11 or later; new in 0.9.0):
+
+```bash
+uvx journeygraph@latest compare jobs/old jobs/new
+```
+
+```text
+baseline: old, 36 trials, agent my-agent 1.4.0, model lab/model-x
+candidate: new, 36 trials, agent my-agent 1.5.0, model lab/model-x
+12 common tasks
+
+             baseline   candidate   change     95% interval   verdict
+success          0.50        0.57    +0.07   -0.18 to +0.32   can't tell
+cost           $0.239      $0.310     +27%     +12% to +44%   changed: higher
+agent time       154s        183s     +16%    +1.4% to +32%   possible change: longer
+tokens          64.6k       83.8k     +27%     +11% to +44%   changed: higher
+```
+
+Here the new version got a search tool, and its success went from 0.50 to 0.57. That is noise: the old
+version, run once more on the same 12 tasks, moves by 0.08. The higher cost is real. We know both
+because the jobs are synthetic, made with a tool that costs money and does not help.
+[Run the example yourself](https://github.com/GermanGerken/journeygraph/blob/main/examples/harbor-compare/README.md).
+
+- **Three verdicts.** `changed` holds after a correction for testing four metrics at once,
+  `possible change` is weaker evidence, and `can't tell` never means "no change". The output also
+  says which size of change your comparison can find.
+- **No trial disappears.** Trials that Harbor does not count, such as those whose environment never
+  started, are left out of the averages and named with their exceptions.
+- **Any Harbor agent.** Only the trials' `result.json` is read, so no trajectories are needed.
+
+`@latest` matters if you have used an older version. `pipx run journeygraph` works too.
+`--markdown` writes the result for a CI job summary, and `--json` for scripts.
+[How the verdicts are made](https://github.com/GermanGerken/journeygraph/blob/main/docs/cli.md#compare).
+
+## Look across thousands of traces
 
 > **JourneyGraph does not collect traces. It analyzes the traces and event exports you already
 > have.** Core analysis runs locally, needs no account or API key, and sends no telemetry.
 
-**You shipped a new agent version. What changed?** Tracing tools are built to inspect one
-execution. JourneyGraph looks across thousands of them: which paths became more common, where
-retries, errors, latency, or cost grew, and which steps are associated with failed or handed-off
-runs.
+Tracing tools are built to inspect one execution. JourneyGraph looks across thousands of them: which
+paths became more common, where retries, errors, latency, or cost grew, and which steps are associated
+with failed or handed-off runs.
 
-![JourneyGraph demo graph](docs/assets/demo-graph.svg)
+![JourneyGraph demo graph](https://raw.githubusercontent.com/GermanGerken/journeygraph/main/docs/assets/demo-graph.svg)
 
-Try it without installing JourneyGraph (Python 3.11 or later and [pipx](https://pipx.pypa.io/)):
+Try it on synthetic data without installing JourneyGraph:
 
 ```bash
-pipx run journeygraph demo --output-dir journeygraph-demo
+uvx journeygraph demo --output-dir journeygraph-demo
 ```
 
 Then open `journeygraph-demo/report.html`: ranked key findings first, then the layered graph
-above, operation categories, path variants, and recurring sequences, all from synthetic data.
+above, operation categories, path variants, and recurring sequences.
 
 | You want to | Run |
 | --- | --- |
+| Know whether a new agent version is better in Harbor | `journeygraph compare jobs/old jobs/new` |
 | See recurring paths, loops, failures, and findings across many runs | `journeygraph analyze traces.jsonl --output-dir report` |
-| Compare a baseline and a candidate release | `journeygraph diff before.jsonl after.jsonl --output-dir diff` |
+| See which steps, errors, and paths changed between two exports | `journeygraph diff before.jsonl after.jsonl --output-dir diff` |
 | Fail CI when journey-level rules regress | `journeygraph check after.jsonl --rules rules.toml --baseline before.jsonl` |
 | Bring an export with its own field names | `journeygraph inspect export.jsonl --mapping-out mapping.toml`, then `--mapping mapping.toml` |
 | Start from Langfuse, LangSmith, or Arize Phoenix exports | `--preset langfuse-observations`, `langsmith-runs`, or `phoenix-spans` (experimental) |
@@ -146,7 +185,7 @@ journeygraph analyze export.jsonl --mapping mapping.toml --output-dir journeygra
 ```
 
 Only mapped fields are read into events; everything else is ignored and only counted in a
-warning. See [field mappings](docs/schema.md#field-mappings).
+warning. See [field mappings](https://github.com/GermanGerken/journeygraph/blob/main/docs/schema.md#field-mappings).
 
 Exports from Langfuse (enriched observations), LangSmith (run objects from `runs.query`), and
 Arize Phoenix (REST span objects) can use a packaged experimental preset instead:
@@ -162,7 +201,8 @@ journeygraph inspect export.jsonl --mapping-out mapping.toml
 
 ## Compare releases and gate CI
 
-Compare two exports analyzed with identical options:
+For two Harbor jobs, start with [`compare`](#compare-two-harbor-jobs). For any other export, compare
+two files analyzed with identical options:
 
 ```bash
 journeygraph diff last-week.jsonl this-week.jsonl --output-dir release-diff
@@ -180,14 +220,14 @@ journeygraph check this-week.jsonl --rules journeygraph-rules.toml \
 
 `check` exits with code `5` when a rule fails. `--force` is needed here because GitHub Actions
 creates the step-summary file before the step runs, and an existing file is not replaced
-without it. See [CLI and Python API](docs/cli.md) for the rule list. A runnable walk-through
+without it. See [CLI and Python API](https://github.com/GermanGerken/journeygraph/blob/main/docs/cli.md) for the rule list. A runnable walk-through
 on synthetic data, with a known injected regression, is in
-[examples/agent-regression](examples/agent-regression/README.md). To compare real
+[examples/agent-regression](https://github.com/GermanGerken/journeygraph/blob/main/examples/agent-regression/README.md). To compare real
 [TrustGraph](https://github.com/trustgraph-ai/trustgraph) agent sessions, see
-[examples/trustgraph-agents](examples/trustgraph-agents/README.md). For agents built with
+[examples/trustgraph-agents](https://github.com/GermanGerken/journeygraph/blob/main/examples/trustgraph-agents/README.md). For agents built with
 [Google ADK](https://github.com/google/adk-python), see
-[examples/google-adk](examples/google-adk/README.md), and for traces logged to BigQuery,
-[examples/google-adk-bigquery](examples/google-adk-bigquery/README.md).
+[examples/google-adk](https://github.com/GermanGerken/journeygraph/blob/main/examples/google-adk/README.md), and for traces logged to BigQuery,
+[examples/google-adk-bigquery](https://github.com/GermanGerken/journeygraph/blob/main/examples/google-adk-bigquery/README.md).
 
 ## What it computes
 
@@ -213,6 +253,9 @@ on synthetic data, with a known injected regression, is in
 - Optional cohort summaries based on retained metadata.
 - Optional per-trace evaluation scores (`score`, 0 to 1, such as a grader's reward): summarized
   overall and per cohort, without turning partial credit into success or failure.
+- Verdicts for two Harbor jobs (`journeygraph compare`): paired comparisons over the common tasks for
+  success, cost, agent time, and tokens, with 95% intervals, a Holm correction, and the size of change
+  that the comparison can find.
 - Release comparisons (`journeygraph diff`): outcome, category, transition, path-variant,
   cohort, and metric differences with notable changes. Mean-score changes come with 95%
   intervals: a Welch interval, and a paired interval over cohorts present in both runs, such as
@@ -238,14 +281,15 @@ explicit business outcome is `unknown`; span or event status never invents a bus
 | OTLP/JSON | Experimental | Explicit `--format otlp-json`; one uncompressed OTLP/HTTP `ExportTraceServiceRequest` JSON body. |
 | OTLP JSON Lines | Experimental | Explicit `--format otlp-jsonl`; OpenTelemetry Collector file-exporter output, one `ExportTraceServiceRequest` per line, decoded with the same mapping. |
 | OTLP protobuf | Experimental | Explicit `--format otlp-proto` (one binary OTLP/HTTP request body) or `--format otlp-proto-file` (Collector file exporter `format: proto`, uncompressed); standard-library decoder, same mapping. |
+| Harbor job directories | Experimental | `journeygraph compare` only; the `result.json` of each trial, with or without trajectories. |
 | ATIF (Harbor agent trajectories) | Experimental | Explicit `--format atif`; one Agent Trajectory Interchange Format file or a Harbor job directory, one trace per trajectory, outcomes from Harbor verifier rewards (`--success-threshold`). Message, reasoning, argument, and tool-output content is never read. |
 
 The experimental importer verifies an official OTLP request shape and maps a documented
 subset of OpenTelemetry and OpenInference attributes. It is not a collector, live receiver,
 gRPC receiver, generic JSON importer, or claim of Langfuse/Phoenix/provider
 compatibility. Validate a representative sanitized export before relying on it. See the exact
-[data schema and mappings](docs/schema.md) and the reproducible
-[instrumented test-data harness](test-data/README.md).
+[data schema and mappings](https://github.com/GermanGerken/journeygraph/blob/main/docs/schema.md) and the reproducible
+[instrumented test-data harness](https://github.com/GermanGerken/journeygraph/blob/main/test-data/README.md).
 
 OTLP paths and transitions currently describe chronological adjacency only. Parent links are
 validated and reported as diagnostics, but JourneyGraph does not yet reconstruct parent-aware
@@ -271,7 +315,7 @@ local export -> reader -> validation/privacy normalization -> aggregate graph
 ```
 
 The analytical core uses only the Python standard library. Optional PyArrow is isolated to
-Parquet ingestion. See [Architecture](docs/architecture.md) for dependency boundaries and
+Parquet ingestion. See [Architecture](https://github.com/GermanGerken/journeygraph/blob/main/docs/architecture.md) for dependency boundaries and
 stable identity rules.
 
 ## Privacy and security boundary
@@ -286,7 +330,7 @@ This is key-based filtering, not content inspection, anonymization, or a DLP sys
 arbitrary custom key or value can still identify someone even when its name does not match the
 denylist. Retained IDs, timestamps, labels, allowed values, rare paths, and `normalized.jsonl`
 may still be sensitive. Inspect artifacts before sharing them. Read the full [Privacy and
-Threat Model](docs/privacy.md).
+Threat Model](https://github.com/GermanGerken/journeygraph/blob/main/docs/privacy.md).
 
 ## Quality and reproducibility
 
@@ -319,7 +363,7 @@ CI runs the same Make targets on Linux with Python 3.11, 3.12, 3.13, and 3.14. A
 native Windows job on Python 3.12 builds the distributions, installs the exact wheel in an
 isolated environment, and exercises CLI help, CRLF/Unicode validation, deterministic analysis,
 and the packaged demo. No remote CI result is claimed until that workflow actually runs. See
-[Testing and Quality](docs/testing.md).
+[Testing and Quality](https://github.com/GermanGerken/journeygraph/blob/main/docs/testing.md).
 
 ## Current limitations and non-goals
 
@@ -349,19 +393,19 @@ evaluation and privacy safeguards exist.
 
 ## Documentation
 
-- [CLI and Python API](docs/cli.md)
-- [Data and Analysis Schemas](docs/schema.md)
-- [Architecture](docs/architecture.md)
-- [Privacy and Threat Model](docs/privacy.md)
-- [Privacy-safe real-trace discovery](docs/real-trace-discovery.md)
-- [Testing and Quality](docs/testing.md)
-- [Product brief](docs/product-brief.md)
-- [MVP execution plan](docs/exec-plans/journeygraph-mvp.md)
-- [Real-trace discovery execution plan](docs/exec-plans/real-trace-discovery.md)
-- [Instrumented OTLP test data](test-data/README.md)
-- [Instrumented trace harness execution plan](docs/exec-plans/instrumented-trace-harness.md)
-- [PyPI Trusted Publishing preparation](docs/exec-plans/pypi-trusted-publishing.md)
-- [Release process](docs/releasing.md)
+- [CLI and Python API](https://github.com/GermanGerken/journeygraph/blob/main/docs/cli.md)
+- [Data and Analysis Schemas](https://github.com/GermanGerken/journeygraph/blob/main/docs/schema.md)
+- [Architecture](https://github.com/GermanGerken/journeygraph/blob/main/docs/architecture.md)
+- [Privacy and Threat Model](https://github.com/GermanGerken/journeygraph/blob/main/docs/privacy.md)
+- [Privacy-safe real-trace discovery](https://github.com/GermanGerken/journeygraph/blob/main/docs/real-trace-discovery.md)
+- [Testing and Quality](https://github.com/GermanGerken/journeygraph/blob/main/docs/testing.md)
+- [Product brief](https://github.com/GermanGerken/journeygraph/blob/main/docs/product-brief.md)
+- [MVP execution plan](https://github.com/GermanGerken/journeygraph/blob/main/docs/exec-plans/journeygraph-mvp.md)
+- [Real-trace discovery execution plan](https://github.com/GermanGerken/journeygraph/blob/main/docs/exec-plans/real-trace-discovery.md)
+- [Instrumented OTLP test data](https://github.com/GermanGerken/journeygraph/blob/main/test-data/README.md)
+- [Instrumented trace harness execution plan](https://github.com/GermanGerken/journeygraph/blob/main/docs/exec-plans/instrumented-trace-harness.md)
+- [PyPI Trusted Publishing preparation](https://github.com/GermanGerken/journeygraph/blob/main/docs/exec-plans/pypi-trusted-publishing.md)
+- [Release process](https://github.com/GermanGerken/journeygraph/blob/main/docs/releasing.md)
 
 The experimental standards boundary is anchored to the [OTLP
 specification](https://opentelemetry.io/docs/specs/otlp/), pinned [OpenTelemetry protobuf
@@ -372,8 +416,8 @@ v1.10.0](https://github.com/open-telemetry/opentelemetry-proto/tree/v1.10.0), an
 
 Issues and small, evidence-backed changes are welcome. Significant changes to schema meaning,
 privacy, stable identities, format compatibility, or architecture need an approved ExecPlan.
-Please read [CONTRIBUTING.md](CONTRIBUTING.md), the [Code of Conduct](CODE_OF_CONDUCT.md), and
-the [Security Policy](SECURITY.md) before submitting material.
+Please read [CONTRIBUTING.md](https://github.com/GermanGerken/journeygraph/blob/main/CONTRIBUTING.md), the [Code of Conduct](https://github.com/GermanGerken/journeygraph/blob/main/CODE_OF_CONDUCT.md), and
+the [Security Policy](https://github.com/GermanGerken/journeygraph/blob/main/SECURITY.md) before submitting material.
 
 New here? Start with [issue #78](https://github.com/GermanGerken/journeygraph/issues/78) and the
 issues labelled
@@ -382,4 +426,4 @@ each one is small and names the files to change and the test to add.
 
 ## License
 
-JourneyGraph is available under the [Apache License 2.0](LICENSE).
+JourneyGraph is available under the [Apache License 2.0](https://github.com/GermanGerken/journeygraph/blob/main/LICENSE).

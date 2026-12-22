@@ -159,6 +159,17 @@ def test_a_metric_without_numbers_has_dashes_and_a_zero_change_has_no_sign() -> 
     assert rows[2][3:7] == ["0.0%", "0.0%", "to", "0.0%"]
 
 
+def test_a_percentage_has_a_decimal_only_below_ten() -> None:
+    # Arrange: both ends of the interval round to 10.
+    metric = _metric("tokens", change=1.0994, low=0.9004, high=1.0996)
+
+    # Act
+    row = render_compare_text(_payload(metric)).splitlines()[5]
+
+    # Assert
+    assert row.split()[3:7] == ["+9.9%", "-10%", "to", "+10%"]
+
+
 def test_trials_that_do_not_count_are_reported_per_side() -> None:
     # Arrange
     broken = _side("new", not_counted={"ApiError": 3, "no reward": 1})

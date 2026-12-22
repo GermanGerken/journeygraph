@@ -1,8 +1,8 @@
 # Harbor Job Comparison ExecPlan
 
 Status: **in progress.** The owner approved the plan and the four rules below on 2026-12-22. The
-import fix (#105), the job reader (#106), and the statistics (#107) are merged; the command is the
-fourth step. Target release: 0.9.0.
+import fix (#105), the job reader (#106), the statistics (#107), and the command (#108) are merged;
+the README and the example are the fifth step. Target release: 0.9.0.
 
 ## Purpose and observable outcome
 
@@ -201,3 +201,12 @@ inside one job, equivalence margins, a packaged GitHub Action.
   given only for metrics without a `changed` verdict. The header names the agent's version, because
   two versions of one agent are the usual comparison. A warning tells when trials of both jobs have
   the same id.
+- 2026-12-22: step 4 merged (#108) and step 5 written: the README starts with `compare`, and
+  `examples/harbor-compare` has synthetic jobs in which the true changes are known.
+  `make docs-check` runs the example and compares its output with the documents. Over 2,000
+  comparisons of the example's old version with itself, some metric was `changed` in 3.1%; over
+  1,500 of the old with the new version, the 95% interval for tokens held the true ratio in 94.8%.
+  Discoveries from the example: the suggested `diff` command no longer has `--cohort-key workflow`,
+  because it listed every task whose success moved, which is the noise that `compare` had just
+  named; and `diff` does not say when an agent calls the same tool more often, although `diff.json`
+  has the counts.

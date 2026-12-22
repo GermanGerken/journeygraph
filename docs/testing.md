@@ -68,8 +68,14 @@ their internal dataset/run/gap references, and the absence of tracked files unde
 `data/private/`. It requires every action in the CI and release workflows to be pinned to a
 full commit SHA (Dependabot keeps the pins current), and it runs the
 [agent-regression example](../examples/agent-regression/README.md) and fails when
-`journeygraph check` no longer prints the output and exit code that its README shows. The
-separate corpus check validates committed OTLP fixtures, strict provenance and pin schemas,
+`journeygraph check` no longer prints the output and exit code that its README shows. It also
+runs the [harbor-compare example](../examples/harbor-compare/README.md) and compares the output of
+`journeygraph compare` with the ones in that README, the main README, and the CLI document.
+
+The main README is also the PyPI page, where relative links do not work. The check therefore
+requires full URLs there, and looks up the files that they point to in the checkout.
+
+The separate corpus check validates committed OTLP fixtures, strict provenance and pin schemas,
 exact manifest consistency with capture inputs, and rejects tracked raw/private/external-corpus
 files. Neither check inspects ignored private datasets or replaces a manual disclosure review.
 
