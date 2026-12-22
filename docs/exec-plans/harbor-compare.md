@@ -1,0 +1,172 @@
+# Harbor Job Comparison ExecPlan
+
+Status: **in progress.** The owner approved the plan and the four rules below on 2026-12-22. The
+import fix it starts with is merged (#105); the job reader is the second step. The command does not
+exist yet. Target release: 0.9.0.
+
+## Purpose and observable outcome
+
+A person who ran two [Harbor](https://github.com/harbor-framework/harbor) jobs, an old and a new
+version of an agent, asks one question: did it get better, worse, slower, or more expensive, or is
+the difference noise? After this plan:
+
+```bash
+journeygraph compare jobs/old jobs/new
+```
+
+answers in the terminal, with no options, mapping, or output directory (illustrative output):
+
+```text
+Harbor jobs: old (36 trials) -> new (36 trials), 12 common tasks
+
+               old      new     change   95% interval       verdict
+success       0.53     0.56      +0.03   -0.31 to +0.36     can't tell
+cost, USD     0.49     0.65       +32%   +25% to +40%       changed: higher
+agent time     146s     196s      +32%   +25% to +40%       changed: longer
+tokens        53.7k    72.0k      +32%   +25% to +40%       changed: higher
+
+Not counted in new: 4 of 36 trials (EnvironmentStartTimeoutError 4). None in old.
+This comparison would usually miss a success change below 47 points or a cost change below 8%.
+To check a smaller change, plan a larger comparison and run it once. Adding runs until
+something shows up finds changes that are not there.
+```
+
+## Evidence
+
+Checked on 2026-12-22 with Harbor v0.31.0:
+
+- Harbor's viewer compares jobs by averages, without intervals. `harbor run --diff` selects trials
+  to run again; it does not compare results.
+- `journeygraph diff` on two job directories needs `--format atif --cohort-key workflow`, prints a
+  line per task and metric, and gives no overall answer. It reads trajectories, so it cannot
+  compare agents that do not write them: 7 of 19 public Terminal-Bench 2 submissions had none in
+  the trial that was looked at.
+- `result.json` had agent times in all 19 of those trials, and a cost in 4. Some record
+  `n_input_tokens: 0` where the agent reported no usage.
+
+## Design
+
+Read `result.json` of every trial, not trajectories. It holds the reward, cost, tokens, agent
+times, and the exception, also for agents without ATIF and for trials that broke.
+
+### Input
+
+- A job directory, a directory with several job directories, or one trial directory. A trial is a
+  directory whose `result.json` or `config.json` has a `trial_name`; a job's own files do not. What
+  an agent left inside a trial directory is not searched.
+- Every trial directory is read or named. Harbor writes `config.json` when a trial starts and
+  `result.json` when it ends, so a trial with only the first is reported as unfinished. Damaged
+  results are counted, and a trial `id` that repeats, as in a copied job, counts once.
+- Tasks are matched by (`source`, `task_name`). Tasks on one side only are listed and left out. A
+  different `task_checksum` on the two sides is a warning: the task itself changed.
+- More than one agent or model in a side is an error that lists them; `--agent` and `--model`
+  select one. A model may be given without its provider.
+
+### Measurements, per trial
+
+| Metric | Field | Missing |
+| --- | --- | --- |
+| success | `verifier_result.rewards.reward`, or the only reward; else `--reward KEY` | no numeric reward |
+| cost | `agent_result.cost_usd` | `null` |
+| agent time | `agent_execution` start to finish, without environment setup | either is `null` |
+| tokens | `agent_result` input (cached tokens included) plus output | `null`, or zero input |
+
+A multi-step trial records these on its steps; they are summed. Harbor's own totals skip a step
+without a value. Here the total is then missing, because a partial sum looks like a cheaper run.
+
+A metric with a missing value in any counted trial shows its numbers and the count, without a
+verdict. Values are not missing at random: in a public submission, trials that reached the agent
+timeout had no token counts while the others did.
+
+### Statistics
+
+The unit is the task: repeated trials are averaged first.
+
+- success: paired t-interval on per-task differences (`paired_interval`, exists);
+- cost, time, tokens: paired t-interval on per-task log ratios (`paired_ratio`, exists), with a
+  first-order correction for the bias of a log ratio of means from two trials per task on
+  ([Lajeunesse 2015](https://doi.org/10.1890/14-2402.1)). With one trial per task there is no
+  correction and the output says so.
+- "Would usually miss": the change found in 80% of comparisons of this size, from the same standard
+  error.
+
+### Verdict rules (owner's decisions)
+
+The rules were chosen by simulation on public runs of coding agents: comparisons of an agent with
+itself, and of agents with known differences.
+
+1. **Three words, because several metrics are tested at once.** `changed` when the difference holds
+   after the Holm correction over the metrics, `possible change` when only the plain 95% interval
+   excludes zero, `can't tell` otherwise. The 95% interval is always shown. In comparisons of an
+   agent with itself, a plain 95% rule reported some change in 8% to 13% of cases and the corrected
+   rule in 2% to 3%. The price is that it finds fewer real changes: with 50 tasks and 2 trials, a
+   20% higher cost in 77% of comparisons instead of 86%. `can't tell` is never written as "no
+   change".
+2. **A minimum number of common tasks:** 10 for success, 5 for cost, time, and tokens. With 5 tasks
+   and 1 trial, the 95% interval for success held the true difference in only 76% of cases; for
+   cost it was 95%. Below the minimum, numbers appear without a verdict.
+3. **Harbor decides which trials count.** `reward_valid` when the file has it; else a recorded
+   reward counts unless the exception is one that Harbor classifies as an infrastructure, provider,
+   or verifier failure. A timeout or a context limit is a result of the agent and counts. A trial
+   without a reward does not count, except in a job that ran with its verifier disabled and only
+   when the trial had no exception. Trials that do not count are left out of all metrics and always
+   reported per side with the exception type.
+4. **The same rule for the ATIF import**, merged first in #105.
+
+The output never advises adding a number of runs. Looking after every added run and stopping at the
+first `changed` raised false reports for tokens from 5% to 15%.
+
+### Output
+
+- Terminal, plain ASCII. Exit code 0 for any verdict: `compare` informs, `check` gates.
+- `--json FILE` for scripts, with its own `compare_schema_version: "1.0"`.
+- `--markdown FILE` with the same table, for a job summary or a pull request.
+- The path view stays in `diff`; when both sides have trajectories, `compare` prints the exact
+  `diff` command.
+
+### Privacy
+
+Only the fields above, the names of the task, dataset, agent, and model, the task checksum, the
+trial `id`, and the exception type are used. Exception messages, tracebacks, prompts, and agent
+output are not. An exception type that does not look like a class name is replaced by a fixed text.
+
+## Out of scope for 0.9
+
+A Harbor plugin, canonical JSON Lines input for `compare`, more than two sides, comparing two agents
+inside one job, equivalence margins, a packaged GitHub Action.
+
+## Steps
+
+1. ATIF import: Harbor's reward rule and a warning for trials without a trajectory. Merged in #105.
+2. Reader: `ingestion/harbor.py`, a pure `parse_trial` and `read_harbor_jobs` for directories. The
+   JSON helpers and the exception list move out of `atif.py`, which now uses the same trial search.
+3. Statistics: the bias correction, Holm, the smallest detectable change, and the verdict words.
+   `diff` and `check` results stay the same.
+4. Command: `journeygraph compare`, `--json`, `--markdown`, `docs/cli.md`, functional tests.
+5. First screen: the README starts with `compare` for Harbor users; a runnable synthetic example.
+
+## Acceptance
+
+- The command above, without options, on two synthetic jobs gives the four metrics, names the trials
+  that do not count, and says `can't tell` for success.
+- On public Terminal-Bench 2 jobs, every trial is counted or named, and mean rewards equal an
+  independent count.
+- One job split by attempt, over random splits, gives `changed` in no more than 5% of comparisons.
+- Jobs without trajectories work.
+- `make verify` passes; the core still has no dependencies.
+
+## Risks
+
+- `result.json` can change. The reader uses few fields and treats unknown shapes as missing.
+- Harbor can add exception types that it does not trust. Files with `reward_valid` are not affected;
+  for others the list in `ingestion/harbor.py` must be updated.
+- The evidence for the rules comes from coding tasks; other tasks can have heavier tails.
+- Many agents record no cost, so their comparisons will have a verdict on success and time only.
+
+## Progress
+
+- 2026-12-22: Harbor's result model and public results inspected; rules measured and approved.
+- 2026-12-22: step 1 merged (#105).
+- 2026-12-22: step 2 written. Discoveries: multi-step trials keep usage and times on their steps; a
+  job without a verifier has no rewards by design; unfinished trials can be told apart by
+  `config.json`. 24 results from 6 public submissions were read and matched their files.
