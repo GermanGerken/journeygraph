@@ -9,6 +9,9 @@ status line says where the work stands.
 - [`real-trace-discovery.md`](real-trace-discovery.md): the privacy-safe evidence process for
   issue #5 (merged in #12). The process is in place; no partner or real export has been validated
   yet.
+- [`harbor-compare.md`](harbor-compare.md): `journeygraph compare` for two Harbor jobs, planned for
+  0.9.0. The import fix is merged in #105; the job reader is next, and the command does not exist
+  yet.
 
 ## Completed
 

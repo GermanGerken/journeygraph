@@ -251,7 +251,7 @@ runs which broke were misread or lost, which makes the side that breaks more loo
   there are no steps to import. `atif_missing_trajectory` gives their number and the number of
   trials, and `diff`, which prints no other warnings, prints this one for each side.
 - **Not changed:** reading rewards, cost, and times of trials without a trajectory. That is the
-  planned Harbor job comparison.
+  planned Harbor job comparison ([`harbor-compare.md`](harbor-compare.md)).
 - Tests: unit (counted and uncounted exceptions, `reward_valid`, an override, a step exception),
   integration (missing trajectories next to a job result and an unreadable file), and a functional
   `diff` through the CLI.

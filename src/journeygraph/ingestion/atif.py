@@ -18,12 +18,21 @@ import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from pathlib import Path
 
 from journeygraph.domain.models import Issue, SourceRecord
 from journeygraph.exceptions import FileOperationError
 from journeygraph.ingestion._errors import format_error
+from journeygraph.ingestion._values import (
+    decimal_of,
+    list_of,
+    object_of,
+    parse_time_ns,
+    string_of,
+    whole_of,
+)
+from journeygraph.ingestion.harbor import discard_reason, find_trials
 
 TRAJECTORY_FILE_NAME = "trajectory.json"
 _VERSION = re.compile(r"ATIF-v1\.([0-8])")
@@ -39,66 +48,6 @@ _LLM_COMPONENT = "chat"
 ATIF_STEP_MODES = ("inference", "tool-call")
 # The PLE competition kit writes this at the start of a trajectory's notes.
 _KIT_NOTES_PREFIX = "serve stop condition:"
-
-# Exceptions after which Harbor does not trust a trial's reward: the environment, the provider,
-# or the verifier failed, not the agent. Names from ``has_valid_reward=False`` in Harbor's
-# ``models/trial/error_policy.py`` (v0.31.0), used for results without ``reward_valid``. Harbor
-# trusts the reward after any other exception, such as an agent timeout, and so does the import.
-_UNGRADED_EXCEPTIONS = frozenset(
-    {
-        "EnvironmentStartTimeoutError",
-        "SandboxBuildFailedError",
-        "AgentSetupTimeoutError",
-        "HealthcheckError",
-        "SandboxLikelyOutOfMemoryError",
-        "MemoryLimitExceededError",
-        "SSHAccessError",
-        "GKEExecStreamClosedError",
-        "GKEPodNotFoundError",
-        "RuntimeRequestError",
-        "AddTestsDirError",
-        "DownloadVerifierDirError",
-        "ApiError",
-        "ApiRateLimitError",
-        "ApiInternalServerError",
-        "ApiOverloadedError",
-        "ApiConnectionClosedError",
-        "ApiResponseStalledError",
-        "UnknownApiError",
-        "NetworkConnectionError",
-        "ApiConnectionError",
-        "ApiUsageLimitError",
-        "RateLimitError",
-        "InternalServerError",
-        "ServiceUnavailableError",
-        "APIConnectionError",
-        "APIError",
-        "Timeout",
-        "UnsupportedModelParametersError",
-        "BadRequestError",
-        "UnprocessableEntityError",
-        "UnsupportedParamsError",
-        "APIResponseValidationError",
-        "BudgetExceededError",
-        "VerifierTimeoutError",
-        "RewardFileNotFoundError",
-        "RewardFileEmptyError",
-        "VerifierOutputParseError",
-        "AgentAuthenticationError",
-        "ModelNotFoundError",
-        "ApiProviderResourceNotFoundError",
-        "AgentVersionTooOldError",
-        "AuthenticationError",
-        "PermissionDeniedError",
-        "NotFoundError",
-        "ServiceOperationsUnsupportedError",
-        "VercelScopeError",
-        "DspyImportError",
-        "MissingExtraError",
-        "RegradeError",
-        "CancelledError",
-    }
-)
 
 
 @dataclass(frozen=True, slots=True)
@@ -134,100 +83,38 @@ def _identifier(text: str) -> str:
     return f"{prefix}-{digest}" if prefix and prefix[0].isalnum() else f"t{digest}"
 
 
-def _parse_time_ns(value: object) -> int | None:
-    """Parse an ISO 8601 time to Unix nanoseconds; a time without offset is taken as UTC."""
-
-    if not isinstance(value, str) or not value.strip():
-        return None
-    text = value.strip()
-    try:
-        parsed = datetime.fromisoformat(text[:-1] + "+00:00" if text.endswith("Z") else text)
-    except ValueError:
-        return None
-    if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=UTC)
-    delta = parsed.astimezone(UTC) - datetime(1970, 1, 1, tzinfo=UTC)
-    nanoseconds = (delta.days * 86_400 + delta.seconds) * 1_000_000_000 + delta.microseconds * 1_000
-    return nanoseconds if nanoseconds >= 0 else None
-
-
 def _render_time(nanoseconds: int) -> str:
     seconds, nanos = divmod(nanoseconds, 1_000_000_000)
     base = datetime.fromtimestamp(seconds, tz=UTC)
     return f"{base:%Y-%m-%dT%H:%M:%S}.{nanos:09d}Z"
 
 
-def _whole(value: object) -> int | None:
-    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
-        return None
-    return value
-
-
-def _decimal(value: object) -> Decimal | None:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return None
-    try:
-        parsed = Decimal(str(value))
-    except InvalidOperation:
-        return None
-    return parsed if parsed.is_finite() and parsed >= 0 else None
-
-
-def _object(value: object) -> Mapping[str, object]:
-    return value if isinstance(value, Mapping) else {}
-
-
-def _list(value: object) -> Sequence[object]:
-    return value if isinstance(value, list) else ()
-
-
-def _string(value: object) -> str | None:
-    return value.strip() if isinstance(value, str) and value.strip() else None
-
-
 def _extra_status(*holders: Mapping[str, object]) -> str:
     for holder in holders:
-        status = _object(holder.get("extra")).get("status")
+        status = object_of(holder.get("extra")).get("status")
         if isinstance(status, str) and status.casefold() in _EXTRA_STATUSES:
             return status.casefold()
     return "unset"
 
 
-def _reward_counts(data: Mapping[str, object]) -> bool:
-    """Whether Harbor counts the trial's reward, by its ``reward_valid`` or its exceptions."""
-
-    recorded = data.get("reward_valid")
-    if isinstance(recorded, bool):
-        return recorded
-    for holder in (data, *map(_object, _list(data.get("step_results")))):
-        exception = _object(holder.get("exception_info"))
-        override = _object(exception.get("policy_override")).get("has_valid_reward")
-        if isinstance(override, bool):
-            if not override:
-                return False
-        elif _string(exception.get("exception_type")) in _UNGRADED_EXCEPTIONS:
-            return False
-    return True
-
-
 def parse_trial_result(document: object) -> TrialResult:
     """Read the task name, trial times, and verifier reward from a Harbor ``result.json``."""
 
-    data = _object(document)
-    task = _string(data.get("task_name"))
-    rewards = _object(_object(data.get("verifier_result")).get("rewards"))
+    data = object_of(document)
+    task = string_of(data.get("task_name"))
+    rewards = object_of(object_of(data.get("verifier_result")).get("rewards"))
     reward_value = rewards.get("reward")
     reward = (
         float(reward_value)
         if isinstance(reward_value, (int, float)) and not isinstance(reward_value, bool)
         else None
     )
-    if not _reward_counts(data):
+    if discard_reason(data) is not None:
         reward = None
     return TrialResult(
         task=task,
-        started_ns=_parse_time_ns(data.get("started_at")),
-        finished_ns=_parse_time_ns(data.get("finished_at")),
+        started_ns=parse_time_ns(data.get("started_at")),
+        finished_ns=parse_time_ns(data.get("finished_at")),
         reward=reward,
     )
 
@@ -325,8 +212,8 @@ def _emit_trajectory(
     step_mode: str,
     continuations: Sequence[tuple[Mapping[str, object], str]] = (),
 ) -> None:
-    agent = _object(document.get("agent"))
-    agent_model = _string(agent.get("model_name"))
+    agent = object_of(document.get("agent"))
+    agent_model = string_of(agent.get("model_name"))
     # A trajectory continued in other files is one run: the agent steps of every segment go
     # under one root, keyed by segment so that step ids stay unique.
     segments = [
@@ -341,11 +228,11 @@ def _emit_trajectory(
     entries = [
         (part, step)
         for part, (_, segment, _) in enumerate(segments)
-        for step in _new_steps(_list(segment.get("steps")))
+        for step in _new_steps(list_of(segment.get("steps")))
     ]
     agent_steps = [step for _, step in entries if step.get("source") == "agent"]
     step_times = [
-        _parse_time_ns(step.get("timestamp")) if step.get("source") == "agent" else None
+        parse_time_ns(step.get("timestamp")) if step.get("source") == "agent" else None
         for _, step in entries
     ]
 
@@ -355,7 +242,7 @@ def _emit_trajectory(
     root: dict[str, object] = {
         "step_id": root_id,
         "operation_type": "agent",
-        "component": _string(agent.get("name")) or "agent",
+        "component": string_of(agent.get("name")) or "agent",
         "duration_ms": Decimal("0.000"),
         "status": "unset",
     }
@@ -364,7 +251,7 @@ def _emit_trajectory(
     metadata: dict[str, object] = {}
     if agent_model is not None:
         metadata["model"] = agent_model
-    if (version := _string(agent.get("version"))) is not None:
+    if (version := string_of(agent.get("version"))) is not None:
         metadata["version"] = version
     if trial is not None and parent_step_id is None:
         if trial.task is not None:
@@ -381,7 +268,7 @@ def _emit_trajectory(
     if not has_step_metrics and parent_step_id is None and continuations:
         # The RFC defines final_metrics per trajectory, but a writer may count the run so far;
         # neither summing nor picking a segment is safe.
-        if any(_object(segment.get("final_metrics")) for _, segment, _ in segments):
+        if any(object_of(segment.get("final_metrics")) for _, segment, _ in segments):
             builder.warnings.append(
                 _warning(
                     "atif_continuation_totals",
@@ -392,12 +279,12 @@ def _emit_trajectory(
                 )
             )
     elif not has_step_metrics and parent_step_id is None:
-        final = _object(document.get("final_metrics"))
-        if (tokens := _whole(final.get("total_prompt_tokens"))) is not None:
+        final = object_of(document.get("final_metrics"))
+        if (tokens := whole_of(final.get("total_prompt_tokens"))) is not None:
             root["input_tokens"] = tokens
-        if (tokens := _whole(final.get("total_completion_tokens"))) is not None:
+        if (tokens := whole_of(final.get("total_completion_tokens"))) is not None:
             root["output_tokens"] = tokens
-        if (cost := _decimal(final.get("total_cost_usd"))) is not None:
+        if (cost := decimal_of(final.get("total_cost_usd"))) is not None:
             root["cost_usd"] = cost
     root_index = len(builder.records)
     builder.add(root, f"{location}.agent", root_time)
@@ -405,9 +292,9 @@ def _emit_trajectory(
     embedded = [
         {
             trajectory_id: sub
-            for sub in _list(segment.get("subagent_trajectories"))
+            for sub in list_of(segment.get("subagent_trajectories"))
             if isinstance(sub, Mapping)
-            and (trajectory_id := _string(sub.get("trajectory_id"))) is not None
+            and (trajectory_id := string_of(sub.get("trajectory_id"))) is not None
         }
         for _, segment, _ in segments
     ]
@@ -418,7 +305,7 @@ def _emit_trajectory(
         part_prefix, _, part_location = segments[part]
         results = [
             result
-            for result in _list(_object(step.get("observation")).get("results"))
+            for result in list_of(object_of(step.get("observation")).get("results"))
             if isinstance(result, Mapping)
         ]
         tool_parent = root_id
@@ -442,11 +329,11 @@ def _emit_trajectory(
             if step_mode == "tool-call":
                 # One agent step per tool call: only a step without one is a model reply.
                 inference = not any(
-                    isinstance(call, Mapping) for call in _list(step.get("tool_calls"))
+                    isinstance(call, Mapping) for call in list_of(step.get("tool_calls"))
                 )
             else:
                 # llm_call_count == 0 marks a deterministic dispatch without a model inference.
-                inference = _whole(step.get("llm_call_count")) != 0
+                inference = whole_of(step.get("llm_call_count")) != 0
             if inference:
                 llm: dict[str, object] = {
                     "step_id": step_key,
@@ -456,15 +343,15 @@ def _emit_trajectory(
                     "duration_ms": duration,
                     "status": "unset",
                 }
-                model = _string(step.get("model_name")) or agent_model
+                model = string_of(step.get("model_name")) or agent_model
                 if model is not None:
                     llm["metadata"] = {"model": model}
-                metrics = _object(step.get("metrics"))
-                if (tokens := _whole(metrics.get("prompt_tokens"))) is not None:
+                metrics = object_of(step.get("metrics"))
+                if (tokens := whole_of(metrics.get("prompt_tokens"))) is not None:
                     llm["input_tokens"] = tokens
-                if (tokens := _whole(metrics.get("completion_tokens"))) is not None:
+                if (tokens := whole_of(metrics.get("completion_tokens"))) is not None:
                     llm["output_tokens"] = tokens
-                if (cost := _decimal(metrics.get("cost_usd"))) is not None:
+                if (cost := decimal_of(metrics.get("cost_usd"))) is not None:
                     llm["cost_usd"] = cost
                 builder.add(llm, step_location, step_time)
                 tool_parent = step_key
@@ -472,12 +359,12 @@ def _emit_trajectory(
             by_call = {
                 call_id: result
                 for result in results
-                if (call_id := _string(result.get("source_call_id"))) is not None
+                if (call_id := string_of(result.get("source_call_id"))) is not None
             }
-            for call_index, call in enumerate(_list(step.get("tool_calls"))):
+            for call_index, call in enumerate(list_of(step.get("tool_calls"))):
                 if not isinstance(call, Mapping):
                     continue
-                call_id = _string(call.get("tool_call_id"))
+                call_id = string_of(call.get("tool_call_id"))
                 call_key = f"{step_key}.call-{call_index + 1}"
                 if call_id is not None:
                     call_ids[call_id] = call_key
@@ -487,7 +374,7 @@ def _emit_trajectory(
                         "step_id": call_key,
                         "parent_step_id": tool_parent,
                         "operation_type": "tool",
-                        "component": _string(call.get("function_name")) or "tool",
+                        "component": string_of(call.get("function_name")) or "tool",
                         "duration_ms": Decimal(0),
                         "status": _extra_status(call, result),
                     },
@@ -496,10 +383,10 @@ def _emit_trajectory(
                 )
 
         for result in results:
-            for reference in _list(result.get("subagent_trajectory_ref")):
-                ref = _object(reference)
-                trajectory_id = _string(ref.get("trajectory_id"))
-                source_call = _string(result.get("source_call_id"))
+            for reference in list_of(result.get("subagent_trajectory_ref")):
+                ref = object_of(reference)
+                trajectory_id = string_of(ref.get("trajectory_id"))
+                source_call = string_of(result.get("source_call_id"))
                 sub_parent = call_ids.get(source_call, tool_parent) if source_call else tool_parent
                 if trajectory_id is not None and trajectory_id in embedded[part]:
                     if trajectory_id in visited or trajectory_id in referenced[part]:
@@ -603,22 +490,22 @@ def map_trajectory(
         _check_version(segment, segment_location)
         segments.append((segment, segment_location))
     trace_source = (
-        _string(document.get("session_id"))
-        or _string(document.get("trajectory_id"))
+        string_of(document.get("session_id"))
+        or string_of(document.get("trajectory_id"))
         or fallback_trace_id
     )
     trace_id = _identifier(trace_source)
     steps = [
         step
         for segment in (document, *(segment for segment, _ in segments))
-        for step in _agent_steps(_list(segment.get("steps")))
+        for step in _agent_steps(list_of(segment.get("steps")))
     ]
-    synthetic = any(_parse_time_ns(step.get("timestamp")) is None for step in steps)
+    synthetic = any(parse_time_ns(step.get("timestamp")) is None for step in steps)
     first_time = (
         None
         if synthetic
         else min(
-            (t for step in steps if (t := _parse_time_ns(step.get("timestamp"))) is not None),
+            (t for step in steps if (t := parse_time_ns(step.get("timestamp"))) is not None),
             default=None,
         )
     )
@@ -644,7 +531,7 @@ def map_trajectory(
                 "emit an ISO 8601 timestamp on every ATIF step to analyze latency",
             )
         )
-    notes = _string(document.get("notes")) or ""
+    notes = string_of(document.get("notes")) or ""
     if step_mode == "inference" and notes.startswith(_KIT_NOTES_PREFIX):
         builder.warnings.append(
             _warning(
@@ -750,21 +637,8 @@ def _missing_trajectories(files: list[Path], root: Path) -> list[Issue]:
     """
 
     covered = {parent for file in files for parent in file.parents}
-    trials: set[Path] = set()
-    missing = 0
-    # Outer directories first, so a result.json that a trial's own output contains is skipped.
-    for result in sorted(root.rglob("result.json"), key=lambda path: len(path.parts)):
-        directory = result.parent
-        if not trials.isdisjoint(directory.parents):
-            continue
-        try:
-            document = _object(json.loads(result.read_text(encoding="utf-8-sig")))
-        except ValueError:
-            continue
-        if _string(document.get("trial_name")) is None:
-            continue
-        trials.add(directory)
-        missing += directory not in covered
+    trials = [directory for directory, _ in find_trials(root).finished]
+    missing = sum(directory not in covered for directory in trials)
     if not missing:
         return []
     return [
@@ -802,7 +676,7 @@ def _continuations(
     seen = {_file_key(file)}
     current, current_location = document, location
     while isinstance(current, Mapping):
-        reference = _string(current.get("continued_trajectory_ref"))
+        reference = string_of(current.get("continued_trajectory_ref"))
         if reference is None:
             break
         name = reference.removeprefix("./")
