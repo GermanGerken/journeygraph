@@ -1,9 +1,8 @@
 # Harbor Job Comparison ExecPlan
 
-Status: **in progress.** The owner approved the plan and the four rules below on 2026-12-22. The
-import fix (#105), the job reader (#106), the statistics (#107), and the command (#108) are merged,
-and the check on public jobs is done (#110). The README and the example are the fifth step. Target
-release: 0.9.0.
+Status: **implemented and merged** in #105 (import fix), #106 (job reader), #107 (statistics), #108
+(command), #110 (fixes from the check on public jobs), and #109 (README and example). Released in
+0.9.0. The owner approved the plan and the four rules below on 2026-12-22.
 
 ## Purpose and observable outcome
 
@@ -219,3 +218,14 @@ inside one job, equivalence margins, a packaged GitHub Action.
   because it listed every task whose success moved, which is the noise that `compare` had just
   named; and `diff` does not say when an agent calls the same tool more often, although `diff.json`
   has the counts.
+
+## Outcome
+
+- `journeygraph compare OLD NEW` answers the question of this plan without options, for any Harbor
+  agent, and names every trial and task that it leaves out.
+- Acceptance: met, with one exception. In comparisons of a public job with itself, `changed` appeared
+  in 4.2% of cases on average over eight jobs, but in 5.9% for one of them.
+- Known limits: many agents record no cost, and trials that reach the timeout often lose their token
+  counts, so these metrics then have no verdict. The evidence comes from coding tasks.
+- Left for later: what is listed under "Out of scope for 0.9", and a line in `diff` for tools that are
+  called more often.
