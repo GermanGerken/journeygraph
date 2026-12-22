@@ -9,10 +9,6 @@ status line says where the work stands.
 - [`real-trace-discovery.md`](real-trace-discovery.md): the privacy-safe evidence process for
   issue #5 (merged in #12). The process is in place; no partner or real export has been validated
   yet.
-- [`harbor-compare.md`](harbor-compare.md): `journeygraph compare` for two Harbor jobs, planned for
-  0.9.0. The import fix (#105), the job reader (#106), the statistics (#107), and the command (#108)
-  are merged, and the check on public Harbor jobs is done (#110). The README and the example are
-  written; the release is next.
 
 ## Completed
 
@@ -32,4 +28,5 @@ status line says where the work stands.
 | [`langsmith-preset.md`](langsmith-preset.md) | The LangSmith runs preset and array indexes in mapping paths; amended for `INTERRUPTED` and `CANCELLED` runs (#93) | #36 | 0.3.0; run statuses 0.8.1 |
 | [`otlp-protobuf.md`](otlp-protobuf.md) | Binary OTLP protobuf input through a standard-library decoder | #36 | 0.3.0 |
 | [`genai-model-neutral-component.md`](genai-model-neutral-component.md) | One model-neutral component for GenAI inference spans | #47 | 0.5.0 |
-| [`atif-import.md`](atif-import.md) | The `atif` input for Harbor agent trajectories; amended for one tool call per agent step (#59), identical exported copies (#69), continued trajectories (#98), subagents referenced from system steps (#99), and graded trials with exceptions (#105) | #50 | 0.6.0; tool-call steps 0.7.0; identical copies 0.8.0; continued trajectories and system-step subagents 0.8.2; graded trials with exceptions unreleased |
+| [`atif-import.md`](atif-import.md) | The `atif` input for Harbor agent trajectories; amended for one tool call per agent step (#59), identical exported copies (#69), continued trajectories (#98), subagents referenced from system steps (#99), and graded trials with exceptions (#105) | #50 | 0.6.0; tool-call steps 0.7.0; identical copies 0.8.0; continued trajectories and system-step subagents 0.8.2; graded trials with exceptions 0.9.0 |
+| [`harbor-compare.md`](harbor-compare.md) | `journeygraph compare`: a verdict per metric for two Harbor jobs, and a runnable example | #105 to #110 | 0.9.0 |

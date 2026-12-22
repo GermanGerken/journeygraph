@@ -4,7 +4,7 @@ Status: **implemented and merged in #50** (2026-12-03); owner chose option A for
 decisions. Released in 0.6.0. Amended by #59 (one tool call per agent step), released in
 0.7.0, by #69 (identical exported copies), released in 0.8.0, and by #98 (continued
 trajectories) and #99 (subagents referenced from system steps), released in 0.8.2, and by #105
-(graded trials with exceptions, trials without a trajectory), not yet released.
+(graded trials with exceptions, trials without a trajectory), released in 0.9.0.
 
 ## Purpose and observable outcome
 

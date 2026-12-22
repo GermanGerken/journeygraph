@@ -8,6 +8,8 @@ changes may occur in minor versions, but they must be called out with migration 
 
 ## Unreleased
 
+## [0.9.0] - 2026-12-22
+
 ### Added
 
 - `journeygraph compare OLD NEW` compares two Harbor jobs and says for success, cost, agent time,
