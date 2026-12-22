@@ -11,7 +11,8 @@ status line says where the work stands.
   yet.
 - [`harbor-compare.md`](harbor-compare.md): `journeygraph compare` for two Harbor jobs, planned for
   0.9.0. The import fix (#105), the job reader (#106), the statistics (#107), and the command (#108)
-  are merged. The README and the example are written; a check on public Harbor jobs is next.
+  are merged, and the check on public Harbor jobs is done (#110). The README and the example are
+  written; the release is next.
 
 ## Completed
 

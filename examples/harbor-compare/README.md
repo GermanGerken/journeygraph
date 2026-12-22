@@ -37,7 +37,7 @@ cost           $0.239      $0.310     +27%     +12% to +44%   changed: higher
 agent time       154s        183s     +16%    +1.4% to +32%   possible change: longer
 tokens          64.6k       83.8k     +27%     +11% to +44%   changed: higher
 
-- Not counted: 4 of 36 candidate trials (EnvironmentStartTimeoutError 4). Every finished baseline
+- Not counted: 4 of 36 candidate trials (EnvironmentStartTimeoutError: 4). Every finished baseline
   trial counts.
 - Baseline and candidate are averages over the common tasks. For cost, time, and tokens, the change
   is that of a typical task (geometric mean).

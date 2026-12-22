@@ -1,8 +1,9 @@
 # Harbor Job Comparison ExecPlan
 
 Status: **in progress.** The owner approved the plan and the four rules below on 2026-12-22. The
-import fix (#105), the job reader (#106), the statistics (#107), and the command (#108) are merged;
-the README and the example are the fifth step. Target release: 0.9.0.
+import fix (#105), the job reader (#106), the statistics (#107), and the command (#108) are merged,
+and the check on public jobs is done (#110). The README and the example are the fifth step. Target
+release: 0.9.0.
 
 ## Purpose and observable outcome
 
@@ -27,7 +28,7 @@ cost           $0.488      $0.655     +32%     +25% to +40%   changed: higher
 agent time       146s        196s     +33%     +25% to +41%   changed: longer
 tokens          53.7k       72.0k     +32%     +25% to +40%   changed: higher
 
-- Not counted: 4 of 36 candidate trials (EnvironmentStartTimeoutError 4). Every finished baseline
+- Not counted: 4 of 36 candidate trials (EnvironmentStartTimeoutError: 4). Every finished baseline
   trial counts.
 - Baseline and candidate are averages over the common tasks. For cost, time, and tokens, the change
   is that of a typical task (geometric mean).
@@ -201,8 +202,16 @@ inside one job, equivalence margins, a packaged GitHub Action.
   given only for metrics without a `changed` verdict. The header names the agent's version, because
   two versions of one agent are the usual comparison. A warning tells when trials of both jobs have
   the same id.
-- 2026-12-22: step 4 merged (#108) and step 5 written: the README starts with `compare`, and
-  `examples/harbor-compare` has synthetic jobs in which the true changes are known.
+- 2026-12-22: step 4 merged (#108) and the command run on 8 public Terminal-Bench 2 jobs with 3,560
+  trials, in 7 pairs. Every trial counts or is named, and a separate script gives the same averages,
+  changes, intervals, and verdicts. Each job was split by attempt 4,000 times: some metric was
+  `changed` in 4.2% of comparisons on average, 3.1% to 4.8% in seven jobs and 5.9% in one, so the 5%
+  hold on average and not for every single job. Discoveries: the reason for a missing verdict made
+  table rows up to 151 characters wide and is a note now; a timeout without a reward is named as
+  such, because the other timeouts count; and Harbor before 0.26.0 counted a trial without a reward
+  as 0 in its own mean, which `docs/cli.md` now says.
+- 2026-12-22: the fixes from that check merged (#110) and step 5 written: the README starts with
+  `compare`, and `examples/harbor-compare` has synthetic jobs in which the true changes are known.
   `make docs-check` runs the example and compares its output with the documents. Over 2,000
   comparisons of the example's old version with itself, some metric was `changed` in 3.1%; over
   1,500 of the old with the new version, the 95% interval for tokens held the true ratio in 94.8%.
