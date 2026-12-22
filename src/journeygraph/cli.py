@@ -476,6 +476,15 @@ def _run_diff(args: argparse.Namespace) -> int:
         f"compared: {len(comparison.baseline.dataset.traces)} baseline trace(s), "
         f"{len(comparison.candidate.dataset.traces)} candidate trace(s)"
     )
+    # Trials left out of one side change what the comparison means, so they are named here; other
+    # warnings are per trace and stay with ``validate`` and ``analyze``.
+    for side, analysis in (
+        ("baseline", comparison.baseline),
+        ("candidate", comparison.candidate),
+    ):
+        for warning in analysis.dataset.warnings:
+            if warning.code == "atif_missing_trajectory":
+                print(f"warning: {side}: {warning.format()}")
     changes = comparison.diff.get("changes", [])
     for change in changes if isinstance(changes, list) else []:
         print(f"change: {change['statement']}")

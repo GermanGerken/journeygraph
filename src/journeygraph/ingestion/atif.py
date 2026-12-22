@@ -40,6 +40,66 @@ ATIF_STEP_MODES = ("inference", "tool-call")
 # The PLE competition kit writes this at the start of a trajectory's notes.
 _KIT_NOTES_PREFIX = "serve stop condition:"
 
+# Exceptions after which Harbor does not trust a trial's reward: the environment, the provider,
+# or the verifier failed, not the agent. Names from ``has_valid_reward=False`` in Harbor's
+# ``models/trial/error_policy.py`` (v0.31.0), used for results without ``reward_valid``. Harbor
+# trusts the reward after any other exception, such as an agent timeout, and so does the import.
+_UNGRADED_EXCEPTIONS = frozenset(
+    {
+        "EnvironmentStartTimeoutError",
+        "SandboxBuildFailedError",
+        "AgentSetupTimeoutError",
+        "HealthcheckError",
+        "SandboxLikelyOutOfMemoryError",
+        "MemoryLimitExceededError",
+        "SSHAccessError",
+        "GKEExecStreamClosedError",
+        "GKEPodNotFoundError",
+        "RuntimeRequestError",
+        "AddTestsDirError",
+        "DownloadVerifierDirError",
+        "ApiError",
+        "ApiRateLimitError",
+        "ApiInternalServerError",
+        "ApiOverloadedError",
+        "ApiConnectionClosedError",
+        "ApiResponseStalledError",
+        "UnknownApiError",
+        "NetworkConnectionError",
+        "ApiConnectionError",
+        "ApiUsageLimitError",
+        "RateLimitError",
+        "InternalServerError",
+        "ServiceUnavailableError",
+        "APIConnectionError",
+        "APIError",
+        "Timeout",
+        "UnsupportedModelParametersError",
+        "BadRequestError",
+        "UnprocessableEntityError",
+        "UnsupportedParamsError",
+        "APIResponseValidationError",
+        "BudgetExceededError",
+        "VerifierTimeoutError",
+        "RewardFileNotFoundError",
+        "RewardFileEmptyError",
+        "VerifierOutputParseError",
+        "AgentAuthenticationError",
+        "ModelNotFoundError",
+        "ApiProviderResourceNotFoundError",
+        "AgentVersionTooOldError",
+        "AuthenticationError",
+        "PermissionDeniedError",
+        "NotFoundError",
+        "ServiceOperationsUnsupportedError",
+        "VercelScopeError",
+        "DspyImportError",
+        "MissingExtraError",
+        "RegradeError",
+        "CancelledError",
+    }
+)
+
 
 @dataclass(frozen=True, slots=True)
 class TrialResult:
@@ -133,6 +193,23 @@ def _extra_status(*holders: Mapping[str, object]) -> str:
     return "unset"
 
 
+def _reward_counts(data: Mapping[str, object]) -> bool:
+    """Whether Harbor counts the trial's reward, by its ``reward_valid`` or its exceptions."""
+
+    recorded = data.get("reward_valid")
+    if isinstance(recorded, bool):
+        return recorded
+    for holder in (data, *map(_object, _list(data.get("step_results")))):
+        exception = _object(holder.get("exception_info"))
+        override = _object(exception.get("policy_override")).get("has_valid_reward")
+        if isinstance(override, bool):
+            if not override:
+                return False
+        elif _string(exception.get("exception_type")) in _UNGRADED_EXCEPTIONS:
+            return False
+    return True
+
+
 def parse_trial_result(document: object) -> TrialResult:
     """Read the task name, trial times, and verifier reward from a Harbor ``result.json``."""
 
@@ -145,7 +222,7 @@ def parse_trial_result(document: object) -> TrialResult:
         if isinstance(reward_value, (int, float)) and not isinstance(reward_value, bool)
         else None
     )
-    if data.get("exception_info"):
+    if not _reward_counts(data):
         reward = None
     return TrialResult(
         task=task,
@@ -664,6 +741,43 @@ def _identical_copies(files: list[Path], root: Path) -> tuple[set[Path], list[Is
     return skipped, warnings
 
 
+def _missing_trajectories(files: list[Path], root: Path) -> list[Issue]:
+    """Warn about Harbor trials that left a result but no trajectory to import.
+
+    An agent without ATIF support, or a trial that broke before the agent ran, has only a
+    ``result.json``. Leaving such trials out silently would make the side that breaks more look
+    better. A job's own ``result.json`` has no ``trial_name``.
+    """
+
+    covered = {parent for file in files for parent in file.parents}
+    trials: set[Path] = set()
+    missing = 0
+    # Outer directories first, so a result.json that a trial's own output contains is skipped.
+    for result in sorted(root.rglob("result.json"), key=lambda path: len(path.parts)):
+        directory = result.parent
+        if not trials.isdisjoint(directory.parents):
+            continue
+        try:
+            document = _object(json.loads(result.read_text(encoding="utf-8-sig")))
+        except ValueError:
+            continue
+        if _string(document.get("trial_name")) is None:
+            continue
+        trials.add(directory)
+        missing += directory not in covered
+    if not missing:
+        return []
+    return [
+        _warning(
+            "atif_missing_trajectory",
+            "input",
+            f"{missing} of {len(trials)} Harbor trial(s) have a result.json but no "
+            f"{TRAJECTORY_FILE_NAME}, so they are not in the results",
+            "check why these trials left no trajectory before you compare runs",
+        )
+    ]
+
+
 def _file_key(path: Path) -> tuple[int, int]:
     info = path.stat()
     return info.st_dev, info.st_ino
@@ -746,6 +860,8 @@ def read_atif(
     skipped, copy_warnings = _identical_copies(files, root)
     records: list[SourceRecord] = []
     warnings: list[Issue] = list(copy_warnings)
+    if input_path.is_dir():
+        warnings.extend(_missing_trajectories(files, root))
     seen: dict[str, str] = {}
     for file in (file for file in files if file not in skipped):
         relative = file.relative_to(root).as_posix()

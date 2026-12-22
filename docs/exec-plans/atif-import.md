@@ -3,7 +3,8 @@
 Status: **implemented and merged in #50** (2026-12-03); owner chose option A for all three
 decisions. Released in 0.6.0. Amended by #59 (one tool call per agent step), released in
 0.7.0, by #69 (identical exported copies), released in 0.8.0, and by #98 (continued
-trajectories) and #99 (subagents referenced from system steps), released in 0.8.2.
+trajectories) and #99 (subagents referenced from system steps), released in 0.8.2, and by #105
+(graded trials with exceptions, trials without a trajectory), not yet released.
 
 ## Purpose and observable outcome
 
@@ -87,7 +88,7 @@ file path relative to the input directory).
 2. **Outcome source.** ATIF has no outcome.
    - **A. Read Harbor's trial `result.json` when it sits next to `agent/trajectory.json`
      (recommended).** `--success-threshold R` (default `1.0`) turns the verifier reward into
-     `success` or `failure`; a trial without a reward, or with an exception, is `unknown`. The
+     `success` or `failure`; a trial without a reward, or with an exception, is `unknown` (amended in #105). The
      task name (the trial directory name before `__`) goes into metadata `workflow`, so
      per-task cohorts work with `--cohort-key workflow`. The reward itself is not stored
      (canonical outcomes are categorical); a later version could add it if needed.
@@ -234,3 +235,23 @@ importer read references only in agent steps, so these subagents were dropped wi
 - Tests: unit (a system step's embedded and file references, with a copied system step
   ignored; durations and fallback keys unchanged by a system step) and a functional `validate`
   through the CLI.
+
+## Amendment: graded trials with exceptions, trials without a trajectory
+
+Added on 2026-12-22 in #105. A check of `diff --format atif` on Harbor job directories found that
+runs which broke were misread or lost, which makes the side that breaks more look better.
+
+- **Owner's decision (2026-12-22): follow Harbor's own rule for rewards.** Before, every trial with
+  an exception was `unknown`. Harbor grades some of them: its `error_policy.py` keeps the reward
+  after `AgentTimeoutError`, `NonZeroAgentExitCodeError`, context and output limits, and exceptions
+  it does not classify. A public Terminal-Bench 2 trial with `AgentTimeoutError` and reward 1.0 was
+  reported as `unknown`. The import now uses `reward_valid` when the file has it, else the
+  exception type (with a recorded `policy_override`), on the trial and on its steps.
+- **Trials without a trajectory are counted in one warning.** They still produce no trace, because
+  there are no steps to import. `atif_missing_trajectory` gives their number and the number of
+  trials, and `diff`, which prints no other warnings, prints this one for each side.
+- **Not changed:** reading rewards, cost, and times of trials without a trajectory. That is the
+  planned Harbor job comparison.
+- Tests: unit (counted and uncounted exceptions, `reward_valid`, an override, a step exception),
+  integration (missing trajectories next to a job result and an unreadable file), and a functional
+  `diff` through the CLI.
