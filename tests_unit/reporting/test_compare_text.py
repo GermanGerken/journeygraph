@@ -33,6 +33,9 @@ def _metric(name: str, **fields: object) -> dict[str, object]:
     }
 
 
+_MISSING: dict[str, object] = {"verdict": None, "reason": "missing_values"}
+
+
 def _side(name: str, **fields: object) -> dict[str, object]:
     return {
         "name": name,
@@ -102,40 +105,57 @@ def test_the_table_gives_each_metric_in_its_unit() -> None:
     [
         ({"verdict": "possible change"}, "possible change: higher"),
         ({"verdict": "changed", "change": 0.8}, "changed: lower"),
-        ({"verdict": None, "reason": "few_tasks"}, "no verdict: needs 5 common tasks"),
-        ({"verdict": None, "reason": "zero_values"}, "no verdict: zero on some tasks"),
-        (
-            {"verdict": None, "reason": "missing_values", "candidate_missing": 5},
-            "no verdict: missing in 5 of 36 candidate trials",
-        ),
-        (
-            {
-                "verdict": None,
-                "reason": "missing_values",
-                "baseline_missing": 36,
-                "candidate_missing": 5,
-            },
-            "no verdict: not recorded in the baseline and missing in 5 of 36 candidate trials",
-        ),
-        (
-            {
-                "verdict": None,
-                "reason": "missing_values",
-                "baseline_missing": 36,
-                "candidate_missing": 36,
-            },
-            "not recorded",
-        ),
+        ({"verdict": None, "reason": "few_tasks"}, "no verdict"),
+        ({**_MISSING, "baseline_missing": 36, "candidate_missing": 35}, "no verdict"),
+        ({**_MISSING, "baseline_missing": 36, "candidate_missing": 36}, "not recorded"),
     ],
 )
-def test_the_verdict_column_says_why_there_is_no_verdict(
-    fields: dict[str, object], expected: str
-) -> None:
+def test_the_verdict_column_is_short(fields: dict[str, object], expected: str) -> None:
     # Act
     row = render_compare_text(_payload(_metric("cost_usd", **fields))).splitlines()[5]
 
     # Assert
     assert row.endswith(f"   {expected}")
+
+
+@pytest.mark.parametrize(
+    ("fields", "reason"),
+    [
+        ({"verdict": None, "reason": "few_tasks"}, "fewer than 5 common tasks"),
+        ({"verdict": None, "reason": "zero_values"}, "zero on some tasks"),
+        ({**_MISSING, "candidate_missing": 5}, "missing in 5 of 36 candidate trials"),
+        (
+            {**_MISSING, "baseline_missing": 36, "candidate_missing": 5},
+            "not recorded in the baseline and missing in 5 of 36 candidate trials",
+        ),
+    ],
+)
+def test_a_note_says_why_there_is_no_verdict(fields: dict[str, object], reason: str) -> None:
+    # Act / Assert: one note for the metrics that share a reason.
+    assert f"- No verdict for cost: {reason}." in _text(_metric("cost_usd", **fields))
+    assert f"- No verdict for cost and tokens: {reason}. -" in _text(
+        _metric("cost_usd", **fields), _metric("agent_seconds"), _metric("tokens", **fields)
+    )
+
+
+def test_metrics_with_a_verdict_or_without_any_record_need_no_note() -> None:
+    # Arrange
+    nowhere = _metric("tokens", **_MISSING, baseline_missing=36, candidate_missing=36)
+
+    # Act / Assert
+    assert "No verdict" not in _text(_metric("cost_usd"), nowhere)
+
+
+def test_the_output_fits_the_terminal_when_no_metric_has_a_verdict() -> None:
+    # Arrange: the longest reason.
+    gaps = {**_MISSING, "baseline_missing": 36, "candidate_missing": 5}
+    metrics = [_metric(name, **gaps) for name in ("reward", "cost_usd", "agent_seconds", "tokens")]
+
+    # Act
+    lines = render_compare_text(_payload(*metrics)).splitlines()
+
+    # Assert
+    assert max(map(len, lines)) <= 100
 
 
 def test_a_metric_without_numbers_has_dashes_and_a_zero_change_has_no_sign() -> None:
@@ -167,12 +187,12 @@ def test_trials_that_do_not_count_are_reported_per_side() -> None:
     # Act / Assert
     assert "- Every finished trial counts." in _text()
     assert (
-        "- Not counted: 4 of 36 candidate trials (ApiError 3, no reward 1). Every finished "
+        "- Not counted: 4 of 36 candidate trials (ApiError: 3, no reward: 1). Every finished "
         "baseline trial counts." in _text(candidate=broken)
     )
     assert (
-        "- Not counted: 1 of 1 baseline trial (ApiError 1); 4 of 36 candidate trials (ApiError 3, "
-        "no reward 1). -" in _text(_metric("tokens"), baseline=one, candidate=broken)
+        "- Not counted: 1 of 1 baseline trial (ApiError: 1); 4 of 36 candidate trials "
+        "(ApiError: 3, no reward: 1). -" in _text(_metric("tokens"), baseline=one, candidate=broken)
     )
 
 
@@ -301,6 +321,6 @@ def test_markdown_has_the_same_table_and_notes() -> None:
         "| success | 0.50 | 0.60 | +0.10 | -0.20 to +0.40 | can't tell |",
     ]
     assert lines[10] == (
-        "- Not counted: 3 of 36 candidate trials (`ApiError` 3). Every finished baseline trial "
+        "- Not counted: 3 of 36 candidate trials (`ApiError`: 3). Every finished baseline trial "
         "counts."
     )

@@ -111,7 +111,7 @@ def test_two_jobs_give_a_verdict_per_metric_without_options(cli: _Cli, jobs: Pat
         "agent time": "changed: longer",
         "tokens": "changed: higher",
     }
-    assert "4 of 36 candidate trials (EnvironmentStartTimeoutError 4)" in result.stdout
+    assert "4 of 36 candidate trials (EnvironmentStartTimeoutError: 4)" in result.stdout
     assert _CONTENT_SENTINEL not in result.stdout
     # Without trajectories there is nothing for `diff` to read, and nothing was written.
     assert "journeygraph diff" not in result.stdout
