@@ -10,8 +10,8 @@ status line says where the work stands.
   issue #5 (merged in #12). The process is in place; no partner or real export has been validated
   yet.
 - [`harbor-compare.md`](harbor-compare.md): `journeygraph compare` for two Harbor jobs, planned for
-  0.9.0. The import fix is merged in #105; the job reader is next, and the command does not exist
-  yet.
+  0.9.0. The import fix (#105) and the job reader (#106) are merged; the statistics are next, and the
+  command does not exist yet.
 
 ## Completed
 

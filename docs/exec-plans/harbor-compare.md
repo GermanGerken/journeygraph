@@ -1,8 +1,8 @@
 # Harbor Job Comparison ExecPlan
 
 Status: **in progress.** The owner approved the plan and the four rules below on 2026-12-22. The
-import fix it starts with is merged (#105); the job reader is the second step. The command does not
-exist yet. Target release: 0.9.0.
+import fix (#105) and the job reader (#106) are merged; the statistics are the third step. The
+command does not exist yet. Target release: 0.9.0.
 
 ## Purpose and observable outcome
 
@@ -26,8 +26,8 @@ agent time     146s     196s      +32%   +25% to +40%       changed: longer
 tokens        53.7k    72.0k      +32%   +25% to +40%       changed: higher
 
 Not counted in new: 4 of 36 trials (EnvironmentStartTimeoutError 4). None in old.
-This comparison would usually miss a success change below 47 points or a cost change below 8%.
-To check a smaller change, plan a larger comparison and run it once. Adding runs until
+A comparison of this size finds a change of 47 points in success or 8% in cost in 4 of 5 cases.
+To check for a smaller change, plan a larger comparison and run it once. Adding runs until
 something shows up finds changes that are not there.
 ```
 
@@ -82,13 +82,24 @@ timeout had no token counts while the others did.
 
 The unit is the task: repeated trials are averaged first.
 
-- success: paired t-interval on per-task differences (`paired_interval`, exists);
-- cost, time, tokens: paired t-interval on per-task log ratios (`paired_ratio`, exists), with a
-  first-order correction for the bias of a log ratio of means from two trials per task on
-  ([Lajeunesse 2015](https://doi.org/10.1890/14-2402.1)). With one trial per task there is no
-  correction and the output says so.
-- "Would usually miss": the change found in 80% of comparisons of this size, from the same standard
-  error.
+- success: paired t-interval on per-task differences;
+- cost, time, tokens: paired t-interval on per-task log ratios, with a first-order correction for
+  the bias of a log ratio of means ([Lajeunesse 2015](https://doi.org/10.1890/14-2402.1)). The
+  correction needs the spread between a task's trials. A task with one counted trial on a side gets
+  the average spread of that side's other tasks, and a side without any repeated trial gets the
+  spread of the other side. With one trial per task on both sides there is no correction.
+- The size of a change that a comparison with this many tasks and this spread finds in 80% of cases,
+  from the same standard error.
+
+The rule for tasks with one trial matters when the sides have different numbers of trials, for
+example one attempt of the old version and three of the new one. The mean of three trials has less
+bias than a single one, so without a correction an unchanged agent looks more expensive: with 50
+tasks, a plain 95% interval called 12% of such comparisons changed instead of 5%. With the rule it
+is 5% again.
+
+A limit that no formula removes: one trial per task says nothing about the spread of that side. When
+the new version is much less stable than the old one, a comparison with single trials can be off,
+and the output says that it assumed equal stability.
 
 ### Verdict rules (owner's decisions)
 
@@ -140,8 +151,9 @@ inside one job, equivalence margins, a packaged GitHub Action.
 1. ATIF import: Harbor's reward rule and a warning for trials without a trajectory. Merged in #105.
 2. Reader: `ingestion/harbor.py`, a pure `parse_trial` and `read_harbor_jobs` for directories. The
    JSON helpers and the exception list move out of `atif.py`, which now uses the same trial search.
-3. Statistics: the bias correction, Holm, the smallest detectable change, and the verdict words.
-   `diff` and `check` results stay the same.
+3. Statistics: `analytics/verdict.py` with the bias correction, Holm, the detectable change, and the
+   verdict words. It takes plain numbers and does not know Harbor. `diff` and `check` results stay
+   the same.
 4. Command: `journeygraph compare`, `--json`, `--markdown`, `docs/cli.md`, functional tests.
 5. First screen: the README starts with `compare` for Harbor users; a runnable synthetic example.
 
@@ -167,6 +179,15 @@ inside one job, equivalence margins, a packaged GitHub Action.
 
 - 2026-12-22: Harbor's result model and public results inspected; rules measured and approved.
 - 2026-12-22: step 1 merged (#105).
-- 2026-12-22: step 2 written. Discoveries: multi-step trials keep usage and times on their steps; a
-  job without a verifier has no rewards by design; unfinished trials can be told apart by
+- 2026-12-22: step 2 merged (#106). Discoveries: multi-step trials keep usage and times on their
+  steps; a job without a verifier has no rewards by design; unfinished trials can be told apart by
   `config.json`. 24 results from 6 public submissions were read and matched their files.
+- 2026-12-22: step 3 written. The module itself was run on public runs of coding agents: in
+  comparisons of an agent with itself, some metric was `changed` in 2% to 3.5% of cases, also with
+  one trial against three and with a fifth of the trials dropped. A cost that is 20% higher was
+  `changed` in 77% of comparisons with 50 tasks and 2 trials. A change of the detectable size was
+  found in 78% to 83% of cases. Discoveries: the rule for uneven numbers of trials above, and that
+  an earlier draft of the output misread the detectable size as the limit below which changes are
+  usually missed.
+- For step 4: the ratio is the typical one per task and can differ from the ratio of the two
+  averages when a few tasks dominate the bill. The output must not let the two be confused.

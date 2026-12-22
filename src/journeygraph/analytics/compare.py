@@ -185,6 +185,14 @@ def student_t_quantile(probability: float, df: float) -> float:
     return (low + high) / 2.0
 
 
+def student_t_p_value(statistic: float, df: float) -> float:
+    """Return the two-sided p-value of a Student t statistic, for ``df > 0`` (any real df)."""
+
+    if not df > 0:
+        raise ValueError("df must be positive")
+    return _regularized_beta(df / 2.0, 0.5, df / (df + statistic * statistic))
+
+
 def welch_interval(
     baseline: tuple[float | None, float | None, int],
     candidate: tuple[float | None, float | None, int],
