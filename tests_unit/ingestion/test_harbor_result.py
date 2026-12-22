@@ -13,11 +13,16 @@ _SECOND = 1_000_000_000
 
 def _document(**fields: object) -> dict[str, object]:
     return {
+        "id": "7f1c",
         "task_name": "org/task-a",
         "trial_name": "task-a__1",
         "source": "bench",
         "task_checksum": "abc",
-        "agent_info": {"name": "agent-x", "model_info": {"name": "m-1", "provider": "lab"}},
+        "agent_info": {
+            "name": "agent-x",
+            "version": "1.4",
+            "model_info": {"name": "m-1", "provider": "lab"},
+        },
         "agent_result": {
             "n_input_tokens": 1000,
             "n_cache_tokens": 900,
@@ -44,6 +49,7 @@ def test_a_trial_gives_its_names_and_measurements() -> None:
 
     # Assert: input tokens include cached ones already, so 1000 + 50.
     assert (trial.source, trial.task, trial.task_checksum) == ("bench", "org/task-a", "abc")
+    assert (trial.trial_id, trial.agent_version) == ("7f1c", "1.4")
     assert (trial.agent, trial.model) == ("agent-x", "lab/m-1")
     assert (trial.rewards, trial.discarded) == ({"reward": 1.0}, None)
     assert (trial.cost_usd, trial.tokens) == (Decimal("0.25"), 1050)

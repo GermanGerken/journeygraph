@@ -1,8 +1,8 @@
 # CLI and Python API
 
-JourneyGraph 0.1 provides three commands: `validate`, `analyze`, and `demo`. Every command
-operates on local files. There is no stdin, URL, collector, server, account, or network input
-mode.
+Every command operates on local files. There is no stdin, URL, collector, server, account, or
+network input mode. To compare two Harbor jobs, start with [Compare](#compare); it needs no
+options.
 
 ## Installation
 
@@ -229,6 +229,102 @@ artifacts plus `demo-traces.jsonl`. It needs no network, account, API key, or mo
 The default output directory is `journeygraph-demo`. As with analysis, a non-empty directory
 requires `--force`.
 
+## Compare
+
+```text
+journeygraph compare BASELINE CANDIDATE
+    [--agent NAME] [--model NAME] [--reward KEY]
+    [--json PATH] [--markdown PATH] [--force]
+```
+
+Example:
+
+```bash
+journeygraph compare jobs/old jobs/new
+```
+
+Compares two [Harbor](https://github.com/harbor-framework/harbor) jobs that ran the same tasks and
+says for success, cost, agent time, and tokens whether the difference is more than noise. The output
+for two synthetic jobs:
+
+```text
+baseline: old, 36 trials, agent my-agent 1.4.0, model lab/model-x
+candidate: new, 36 trials, agent my-agent 1.5.0, model lab/model-x
+12 common tasks
+
+             baseline   candidate   change     95% interval   verdict
+success          0.53        0.56    +0.03   -0.31 to +0.36   can't tell
+cost           $0.488      $0.655     +32%     +25% to +40%   changed: higher
+agent time       146s        196s     +33%     +25% to +41%   changed: longer
+tokens          53.7k       72.0k     +32%     +25% to +40%   changed: higher
+
+- Not counted: 4 of 36 candidate trials (EnvironmentStartTimeoutError 4). Every finished baseline
+  trial counts.
+- Baseline and candidate are averages over the common tasks. For cost, time, and tokens, the change
+  is that of a typical task (geometric mean).
+- A comparison of this size finds a change of 47 points in success in 4 of 5 cases. To check for a
+  smaller change, plan a larger comparison and run it once. Adding runs until something shows up
+  finds changes that are not there.
+```
+
+**Input.** Each side is a job directory, a directory with several job directories, or one trial
+directory. Only the trials' `result.json` files are read, so agents that write no trajectory work
+too. Trials that did not finish, results that cannot be read, and copies of a trial are reported as
+warnings.
+
+- `--agent` and `--model` choose the trials of a job that ran several; without them such a job is an
+  error that lists the names. A job that ran only one agent or model stays as it is, so one side can
+  be another agent. The provider of a model may be left out: `m-1` selects `lab/m-1`.
+- `--reward` names the verifier's reward that is the result. The default is `reward`, or the only
+  one there is.
+
+**Which trials count.** Harbor's own rule: `reward_valid` when the result has it, else a recorded
+reward counts unless the exception is one that Harbor attributes to the environment, the provider,
+or the verifier. A trial that reached the agent timeout and was graded counts. The others are left
+out of every metric, and the output names their number and exception types per side. Look at that
+line first: when the new version breaks more trials, its averages cover only the ones that worked.
+
+**Which tasks count.** Tasks are matched by dataset and name. Tasks without a trial that counts on
+both sides are left out and named. A common task whose checksum differs is kept with a warning.
+
+**Metrics.**
+
+| Metric | From each trial | Change |
+| --- | --- | --- |
+| success, or the reward's name when it is not 0 or 1 | the verifier's reward | difference |
+| cost | the cost that the agent reported | ratio |
+| agent time | the agent's run, without environment setup and verification | ratio |
+| tokens | input (cached tokens included) plus output | ratio |
+
+The trials of a task are averaged first, so every task has the same weight. A ratio is the typical
+one, the geometric mean over tasks. It can differ from the ratio of the two averages, in which large
+tasks weigh more; when the averages tell another story, a note says so. A metric that some counted
+trial did not record has no verdict, because trials that break or time out lose their values more
+often than others.
+
+**Verdicts.**
+
+| Verdict | Meaning |
+| --- | --- |
+| `changed` | The difference holds after a correction for testing several metrics at once (Holm, 5%). |
+| `possible change` | Only the metric's own 95% interval excludes "no difference". |
+| `can't tell` | The data fit both a change and none. This does not mean that nothing changed. |
+| `no verdict` | Fewer than 10 common tasks for success or 5 for the others, or values are missing. |
+
+The intervals are paired t-intervals over tasks, for ratios on the logarithms with a correction for
+their bias. With one trial per task the spread between runs is unknown, and a note says what was
+assumed. The verdicts are about these tasks: they do not say what caused a change or how the agent
+does on others.
+
+**Output.** The exit code is `0` for every verdict; use [`check`](#check) to fail a build. `--json`
+writes the comparison with `compare_schema_version: "1.0"`, including the p-values and every task
+that was left out. `--markdown` writes the same table and notes, for example for a CI job summary.
+Existing files need `--force`. When both jobs have trajectories, the last lines give the
+[`diff`](#diff) command that shows which steps changed.
+
+Names of tasks, datasets, agents, models, and exception types come from the job files and appear in
+the output. Exception messages, tracebacks, prompts, and agent output are not used.
+
 ## Diff
 
 ```text
@@ -382,7 +478,7 @@ rules without `--baseline` are usage errors (exit code `2`).
 
 | Code | Meaning |
 | --- | --- |
-| `0` | Success, including success with data-quality or privacy warnings. |
+| `0` | Success, including success with data-quality or privacy warnings and every `compare` verdict. |
 | `1` | Unexpected internal failure, interrupt, or broken output stream. |
 | `2` | CLI usage, selected-format, decode, or canonical validation error. |
 | `3` | Input/output filesystem failure. |
@@ -436,7 +532,13 @@ designed not to echo input values.
 The supported composition surface is:
 
 ```python
-from journeygraph.api import analyze_file, compare_files, validate_file, write_analysis
+from journeygraph.api import (
+    analyze_file,
+    compare_files,
+    compare_jobs,
+    validate_file,
+    write_analysis,
+)
 
 dataset = validate_file("traces.jsonl", input_format="jsonl")
 analysis = analyze_file(
@@ -492,6 +594,23 @@ write_analysis(
 
 Publishes the standard artifact set. `extra_files`, when used by an integration, accepts only
 plain unique filenames and cannot replace a standard artifact name.
+
+### `compare_jobs`
+
+```python
+compare_jobs(
+    baseline_path,
+    candidate_path,
+    *,
+    agent=None,
+    model=None,
+    reward=None,
+) -> dict[str, object]
+```
+
+Compares two Harbor job directories and returns the payload that `compare --json` writes. Ratios are
+factors: a `change` of `1.32` is 32% more. A metric without a verdict has a `reason`: `few_tasks`,
+`missing_values`, or `zero_values`.
 
 The functions and `Analysis` dataclass exported by `journeygraph.api`, with the signatures
 shown above, are the documented composition surface for version 0.1. Other module import

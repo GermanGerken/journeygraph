@@ -89,6 +89,20 @@ then only short identifier-like tokens of the fields suggested as `status`, `out
 `operation_type`. Field names can themselves be sensitive, so review inspection output before
 sharing it. The command writes nothing except an explicit `--mapping-out` draft.
 
+## Harbor jobs in `compare`
+
+`journeygraph compare` reads the `result.json` of each trial and does not use the canonical model or
+the metadata policy above. The reader takes only named fields: rewards, cost, token counts, agent
+times, the exception type, the task checksum, the trial `id`, and the names of the task, dataset,
+agent, agent version, and model. It does not use exception messages, tracebacks, prompts, or agent
+output, and it replaces an exception type that does not look like a class name.
+
+The terminal output and the `--json` and `--markdown` files contain those names, the exception
+types, the names of the two job directories without their paths, and aggregate numbers; trial ids
+are only counted. Task and agent names are shown as they are, so check them before you share a
+comparison of private tasks. Control characters in names are replaced in the terminal and in
+Markdown, where names are also code spans, so they cannot form links, mentions, or HTML.
+
 ## What filtering does not guarantee
 
 Filtering is key-based. It is not content inspection, pseudonymization, anonymization, or a

@@ -13,7 +13,7 @@ import json
 import os
 import re
 import sys
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 from pathlib import Path
@@ -103,10 +103,12 @@ class HarborTrial:
     """One finished trial. A missing measurement is ``None``, never zero."""
 
     location: str
+    trial_id: str | None
     source: str | None
     task: str
     task_checksum: str | None
     agent: str
+    agent_version: str | None
     model: str
     rewards: Mapping[str, float]
     cost_usd: Decimal | None
@@ -114,6 +116,7 @@ class HarborTrial:
     agent_ns: int | None
     # Exception type, or NO_REWARD, when Harbor does not count the trial; else None.
     discarded: str | None
+    has_trajectory: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -121,6 +124,8 @@ class HarborJobs:
     """The trials of one agent and model, and which of their rewards is the result."""
 
     trials: tuple[HarborTrial, ...]
+    agent: str
+    model: str
     reward_key: str | None
     warnings: tuple[Issue, ...]
 
@@ -265,7 +270,7 @@ def _model(data: Mapping[str, object]) -> str:
     return f"{provider}/{name}" if provider else name
 
 
-def parse_trial(document: object, *, location: str) -> HarborTrial:
+def parse_trial(document: object, *, location: str, has_trajectory: bool = False) -> HarborTrial:
     """Read one trial's ``result.json``. A total is ``None`` when any step lacks its part."""
 
     data = object_of(document)
@@ -277,53 +282,81 @@ def parse_trial(document: object, *, location: str) -> HarborTrial:
     known_tokens = [count for count in tokens if count is not None]
     known_durations = [duration for duration in durations if duration is not None]
     rewards = _rewards(data)
+    agent_info = object_of(data.get("agent_info"))
+    version = string_of(agent_info.get("version"))
     return HarborTrial(
         location=location,
+        trial_id=string_of(data.get("id")),
         source=string_of(data.get("source")),
         task=string_of(data.get("task_name")) or Path(location).name.split("__", 1)[0],
         task_checksum=string_of(data.get("task_checksum")),
-        agent=string_of(object_of(data.get("agent_info")).get("name")) or _UNKNOWN,
+        agent=string_of(agent_info.get("name")) or _UNKNOWN,
+        agent_version=None if version == _UNKNOWN else version,
         model=_model(data),
         rewards=rewards,
         cost_usd=sum(known_costs, Decimal(0)) if costs and known_costs == costs else None,
         tokens=sum(known_tokens) if tokens and known_tokens == tokens else None,
         agent_ns=sum(known_durations) if durations and known_durations == durations else None,
         discarded=_discarded(data, rewards),
+        has_trajectory=has_trajectory,
     )
 
 
 def _only(kind: str, found: Iterable[str], option: str) -> None:
-    names = sorted(set(found))
+    names = set(found)
     if len(names) > 1:
         raise UsageError(
-            f"the Harbor trials are from {len(names)} {kind}s: {', '.join(names)}; "
+            f"the Harbor trials are from {len(names)} {kind}s: {_join(names)}; "
             f"choose one with {option}"
         )
 
 
-def _select(trials: list[HarborTrial], agent: str | None, model: str | None) -> list[HarborTrial]:
-    """Keep one agent and model; averaging over several would answer no question."""
+def _is_model(name: str, requested: str) -> bool:
+    """Whether a model is the requested one; the provider prefix may be left out."""
 
-    if agent is not None:
-        found = {trial.agent for trial in trials}
+    return name == requested or name.endswith(f"/{requested}")
+
+
+def _select(trials: list[HarborTrial], agent: str | None, model: str | None) -> list[HarborTrial]:
+    """Keep one agent and model; averaging over several would answer no question.
+
+    Trials that are all from one agent stay, whatever its name: the other job of a comparison may
+    be the one that needs the choice. ``check_selection`` reports a name that no job has.
+    """
+
+    found = {trial.agent for trial in trials}
+    if agent is not None and len(found) > 1:
         trials = [trial for trial in trials if trial.agent == agent]
         if not trials:
             raise UsageError(f"no Harbor trial is from agent {agent}; found: {_join(found)}")
     _only("agent", (trial.agent for trial in trials), "--agent")
-    if model is not None:
-        found = {trial.model for trial in trials}
-        # The provider prefix may be left out, as in Harbor's own model names.
-        trials = [
-            trial for trial in trials if trial.model == model or trial.model.endswith(f"/{model}")
-        ]
+    found = {trial.model for trial in trials}
+    if model is not None and len(found) > 1:
+        trials = [trial for trial in trials if _is_model(trial.model, model)]
         if not trials:
             raise UsageError(f"no Harbor trial is from model {model}; found: {_join(found)}")
     _only("model", (trial.model for trial in trials), "--model")
     return trials
 
 
+def check_selection(jobs: Sequence[HarborJobs], agent: str | None, model: str | None) -> None:
+    """Fail when a requested agent or model is in none of the jobs."""
+
+    if agent is not None and all(side.agent != agent for side in jobs):
+        found = {side.agent for side in jobs}
+        raise UsageError(f"no Harbor trial is from agent {agent}; found: {_join(found)}")
+    if model is not None and not any(_is_model(side.model, model) for side in jobs):
+        found = {side.model for side in jobs}
+        raise UsageError(f"no Harbor trial is from model {model}; found: {_join(found)}")
+
+
 def _join(names: Iterable[str]) -> str:
-    return ", ".join(sorted(names))
+    """Names from the files for an error message, without control characters."""
+
+    return ", ".join(
+        "".join(character if character.isprintable() else "?" for character in name)
+        for name in sorted(names)
+    )
 
 
 def _reward_key(trials: list[HarborTrial], requested: str | None) -> str | None:
@@ -394,7 +427,11 @@ def read_harbor_jobs(
             seen.add(identity)
         relative = directory.relative_to(root).as_posix()
         trials.append(
-            parse_trial(document, location=directory.name if relative == "." else relative)
+            parse_trial(
+                document,
+                location=directory.name if relative == "." else relative,
+                has_trajectory=(directory / "agent" / "trajectory.json").is_file(),
+            )
         )
     warnings: list[Issue] = []
     if directories.unfinished:
@@ -424,4 +461,10 @@ def read_harbor_jobs(
             )
         )
     trials = _select(trials, agent, model)
-    return HarborJobs(tuple(trials), _reward_key(trials, reward), tuple(warnings))
+    return HarborJobs(
+        trials=tuple(trials),
+        agent=trials[0].agent,
+        model=trials[0].model,
+        reward_key=_reward_key(trials, reward),
+        warnings=tuple(warnings),
+    )

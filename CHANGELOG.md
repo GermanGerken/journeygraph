@@ -8,6 +8,15 @@ changes may occur in minor versions, but they must be called out with migration 
 
 ## Unreleased
 
+### Added
+
+- `journeygraph compare OLD NEW` compares two Harbor jobs and says for success, cost, agent time,
+  and tokens whether the difference is more than noise: `changed`, `possible change`, or `can't
+  tell`, with the 95% interval and the size of change that a comparison of this size finds. It reads
+  the trials' `result.json`, so it needs no trajectories, mapping, or output directory. Trials that
+  Harbor does not count are left out and named. `--json` and `--markdown` write the comparison to
+  files, and `journeygraph.api.compare_jobs` returns it. See [Compare](docs/cli.md#compare).
+
 ### Fixed
 
 - The ATIF importer counts the reward of a Harbor trial that ended with an exception when Harbor
