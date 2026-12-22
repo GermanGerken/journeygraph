@@ -134,7 +134,26 @@ _NO_VERIFIER = {"verifier": {"disable": True}}
     ("fields", "discarded"),
     [
         ({"exception_info": _exception("AgentTimeoutError")}, None),
-        ({"exception_info": _exception("AgentTimeoutError"), "verifier_result": None}, "timeout"),
+        (
+            {"exception_info": _exception("AgentTimeoutError"), "verifier_result": None},
+            "AgentTimeoutError without a reward",
+        ),
+        (
+            {
+                "exception_info": _exception("AgentTimeoutError"),
+                "verifier_result": None,
+                "reward_valid": False,
+            },
+            "AgentTimeoutError without a reward",
+        ),
+        (
+            {
+                "exception_info": _exception("EnvironmentStartTimeoutError"),
+                "verifier_result": None,
+                "reward_valid": False,
+            },
+            "EnvironmentStartTimeoutError",
+        ),
         ({"exception_info": _exception("ApiRateLimitError")}, "ApiRateLimitError"),
         ({"step_results": [{"exception_info": _exception("ApiError")}]}, "ApiError"),
         ({"exception_info": _exception("ApiError"), "reward_valid": True}, None),
@@ -151,25 +170,22 @@ _NO_VERIFIER = {"verifier": {"disable": True}}
                 "config": _NO_VERIFIER,
                 "exception_info": _exception("AgentTimeoutError"),
             },
-            "timeout",
+            "AgentTimeoutError",
         ),
         (
             {"exception_info": _exception("secret text here"), "verifier_result": None},
-            "unrecognized exception",
+            "unrecognized exception without a reward",
         ),
     ],
 )
 def test_a_trial_counts_when_harbor_counts_it(
     fields: dict[str, object], discarded: str | None
 ) -> None:
-    # Arrange
-    expected = "AgentTimeoutError" if discarded == "timeout" else discarded
-
     # Act
     trial = parse_trial(_document(**{"verifier_result": _GRADED, **fields}), location="t")
 
     # Assert
-    assert trial.discarded == expected
+    assert trial.discarded == discarded
 
 
 @pytest.mark.parametrize(

@@ -114,7 +114,8 @@ class HarborTrial:
     cost_usd: Decimal | None
     tokens: int | None
     agent_ns: int | None
-    # Exception type, or NO_REWARD, when Harbor does not count the trial; else None.
+    # Why Harbor does not count the trial: the exception type, followed by "without a reward" when
+    # Harbor counts graded trials with that exception, or NO_REWARD. None when the trial counts.
     discarded: str | None
     has_trajectory: bool = False
 
@@ -188,6 +189,19 @@ def _exception_name(exception: Mapping[str, object]) -> str:
     return name if _EXCEPTION_NAME.fullmatch(name) else "unrecognized exception"
 
 
+def _distrusted(exceptions: Iterable[Mapping[str, object]]) -> str | None:
+    """The first exception after which Harbor does not trust a reward."""
+
+    for exception in exceptions:
+        override = object_of(exception.get("policy_override")).get("has_valid_reward")
+        if isinstance(override, bool):
+            if not override:
+                return _exception_name(exception)
+        elif string_of(exception.get("exception_type")) in _UNGRADED_EXCEPTIONS:
+            return _exception_name(exception)
+    return None
+
+
 def discard_reason(data: Mapping[str, object]) -> str | None:
     """Why Harbor does not count the reward in a ``result.json``, or ``None`` when it does.
 
@@ -198,13 +212,8 @@ def discard_reason(data: Mapping[str, object]) -> str | None:
     recorded = data.get("reward_valid")
     if recorded is True:
         return None
-    for exception in exceptions:
-        override = object_of(exception.get("policy_override")).get("has_valid_reward")
-        if isinstance(override, bool):
-            if not override:
-                return _exception_name(exception)
-        elif string_of(exception.get("exception_type")) in _UNGRADED_EXCEPTIONS:
-            return _exception_name(exception)
+    if (name := _distrusted(exceptions)) is not None:
+        return name
     if recorded is False:
         return _exception_name(exceptions[0]) if exceptions else NO_REWARD
     return None
@@ -227,11 +236,17 @@ def _discarded(data: Mapping[str, object], rewards: Mapping[str, float]) -> str 
     if rewards:
         return discard_reason(data)
     exceptions = _exceptions(data)
-    if exceptions:
-        return discard_reason(data) or _exception_name(exceptions[0])
     # A job that ran without a verifier has no rewards by design; Harbor calls its trials complete.
     verifier = object_of(object_of(data.get("config")).get("verifier"))
-    return None if verifier.get("disable") is True else NO_REWARD
+    graded = verifier.get("disable") is not True
+    if not exceptions:
+        return NO_REWARD if graded else None
+    if (name := _distrusted(exceptions)) is not None:
+        return name
+    # An agent timeout, for example, counts when it was graded. This trial was not, and the name
+    # alone would read as if no timeout counted.
+    name = _exception_name(exceptions[0])
+    return f"{name} without a reward" if graded else name
 
 
 def _phases(data: Mapping[str, object], field: str) -> list[Mapping[str, object]]:

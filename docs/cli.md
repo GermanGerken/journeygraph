@@ -258,7 +258,7 @@ cost           $0.488      $0.655     +32%     +25% to +40%   changed: higher
 agent time       146s        196s     +33%     +25% to +41%   changed: longer
 tokens          53.7k       72.0k     +32%     +25% to +40%   changed: higher
 
-- Not counted: 4 of 36 candidate trials (EnvironmentStartTimeoutError 4). Every finished baseline
+- Not counted: 4 of 36 candidate trials (EnvironmentStartTimeoutError: 4). Every finished baseline
   trial counts.
 - Baseline and candidate are averages over the common tasks. For cost, time, and tokens, the change
   is that of a typical task (geometric mean).
@@ -280,9 +280,14 @@ warnings.
 
 **Which trials count.** Harbor's own rule: `reward_valid` when the result has it, else a recorded
 reward counts unless the exception is one that Harbor attributes to the environment, the provider,
-or the verifier. A trial that reached the agent timeout and was graded counts. The others are left
-out of every metric, and the output names their number and exception types per side. Look at that
-line first: when the new version breaks more trials, its averages cover only the ones that worked.
+or the verifier. A trial that reached the agent timeout and was graded counts; one that was not
+graded is listed as `AgentTimeoutError without a reward`. The trials that do not count are left out
+of every metric, and the output names their number and exception types per side. Look at that line
+first: when the new version breaks more trials, its averages cover only the ones that worked.
+
+The mean in a job's own `result.json` can be lower. Harbor before 0.26.0 counted a trial without a
+reward as 0; later versions leave it out, as `compare` does. That mean is also taken over trials,
+while `compare` gives every task the same weight.
 
 **Which tasks count.** Tasks are matched by dataset and name. Tasks without a trial that counts on
 both sides are left out and named. A common task whose checksum differs is kept with a warning.
@@ -309,7 +314,7 @@ often than others.
 | `changed` | The difference holds after a correction for testing several metrics at once (Holm, 5%). |
 | `possible change` | Only the metric's own 95% interval excludes "no difference". |
 | `can't tell` | The data fit both a change and none. This does not mean that nothing changed. |
-| `no verdict` | Fewer than 10 common tasks for success or 5 for the others, or values are missing. |
+| `no verdict` | Fewer than 10 common tasks for success or 5 for the others, or values are missing or zero. A note under the table gives the reason. |
 
 The intervals are paired t-intervals over tasks, for ratios on the logarithms with a correction for
 their bias. With one trial per task the spread between runs is unknown, and a note says what was

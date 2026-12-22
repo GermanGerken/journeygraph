@@ -14,6 +14,8 @@ _LABELS = {"cost_usd": "cost", "agent_seconds": "agent time", "tokens": "tokens"
 _LISTED_TASKS = 5
 _WIDTH = 100
 _NONE = "-"
+_NO_VERDICT = "no verdict"
+_NOT_RECORDED = "not recorded"
 _Payload = Mapping[str, object]
 _Quote = Callable[[str], str]
 
@@ -83,28 +85,37 @@ def _missing(payload: _Payload, metric: _Payload) -> str:
     missing = {name: as_int(metric[f"{name}_missing"]) for name in _SIDES}
     trials = {name: as_int(as_mapping(payload[name])["compared_trials"]) for name in _SIDES}
     if missing == trials:
-        return "not recorded"
-    parts = [
+        return _NOT_RECORDED
+    return " and ".join(
         f"not recorded in the {name}"
         if missing[name] == trials[name]
         else f"missing in {missing[name]} of {_count(trials[name], f'{name} trial')}"
         for name in _SIDES
         if missing[name]
-    ]
-    return f"no verdict: {' and '.join(parts)}"
+    )
+
+
+def _obstacle(payload: _Payload, metric: _Payload) -> str | None:
+    """Why a metric has no verdict, or ``None`` when it has one."""
+
+    if metric["verdict"] is not None:
+        return None
+    if metric["reason"] == "few_tasks":
+        return f"fewer than {metric['minimum_tasks']} common tasks"
+    if metric["reason"] == "zero_values":
+        return "zero on some tasks"
+    return _missing(payload, metric)
 
 
 def _verdict(payload: _Payload, metric: _Payload) -> str:
-    change, verdict, reason = _float(metric["change"]), metric["verdict"], metric["reason"]
+    """One or two words for the table; the notes give the reason when there is no verdict."""
+
+    change, verdict = _float(metric["change"]), metric["verdict"]
     if verdict in ("changed", "possible change") and change is not None:
         return f"{verdict}: {_direction(metric, change)}"
     if isinstance(verdict, str):
         return verdict
-    if reason == "few_tasks":
-        return f"no verdict: needs {metric['minimum_tasks']} common tasks"
-    if reason == "zero_values":
-        return "no verdict: zero on some tasks"
-    return _missing(payload, metric)
+    return _NOT_RECORDED if _obstacle(payload, metric) == _NOT_RECORDED else _NO_VERDICT
 
 
 def _label(payload: _Payload, metric: _Payload, quote: _Quote) -> str:
@@ -164,13 +175,26 @@ def _not_counted(payload: _Payload, quote: _Quote) -> str:
         if not reasons:
             complete.append(name)
             continue
-        detail = ", ".join(f"{quote(reason)} {count}" for reason, count in reasons.items())
+        detail = ", ".join(f"{quote(reason)}: {count}" for reason, count in reasons.items())
         total = sum(as_int(count) for count in reasons.values())
         parts.append(f"{total} of {_count(as_int(side['trials']), f'{name} trial')} ({detail})")
     if not parts:
         return "Every finished trial counts."
     rest = f" Every finished {complete[0]} trial counts." if complete else ""
     return f"Not counted: {'; '.join(parts)}.{rest}"
+
+
+def _obstacle_notes(payload: _Payload, quote: _Quote) -> list[str]:
+    """Why metrics have no verdict, one note per reason."""
+
+    reasons: dict[str, list[str]] = {}
+    for metric in as_items(payload["metrics"]):
+        reason = _obstacle(payload, metric)
+        if reason is not None and reason != _NOT_RECORDED:
+            reasons.setdefault(reason, []).append(_label(payload, metric, quote))
+    return [
+        f"No verdict for {_listed(labels, 'and')}: {reason}." for reason, labels in reasons.items()
+    ]
 
 
 def _average_notes(payload: _Payload, quote: _Quote) -> list[str]:
@@ -256,7 +280,12 @@ def _notes(payload: _Payload, quote: _Quote) -> list[str]:
             f"Left out: {_count(len(left_out), 'task')} without a trial that counts on both sides "
             f"({_names(left_out, quote)})."
         )
-    notes += [*_average_notes(payload, quote), _spread_note(payload), _reach_note(payload, quote)]
+    notes += [
+        *_obstacle_notes(payload, quote),
+        *_average_notes(payload, quote),
+        _spread_note(payload),
+        _reach_note(payload, quote),
+    ]
     if changed:
         notes.append(
             f"Warning: {_count(len(changed), 'common task')} with different content in the two "
