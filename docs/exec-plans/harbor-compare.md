@@ -1,8 +1,8 @@
 # Harbor Job Comparison ExecPlan
 
 Status: **in progress.** The owner approved the plan and the four rules below on 2026-12-22. The
-import fix (#105) and the job reader (#106) are merged; the statistics are the third step. The
-command does not exist yet. Target release: 0.9.0.
+import fix (#105), the job reader (#106), and the statistics (#107) are merged; the command is the
+fourth step. Target release: 0.9.0.
 
 ## Purpose and observable outcome
 
@@ -14,21 +14,26 @@ the difference noise? After this plan:
 journeygraph compare jobs/old jobs/new
 ```
 
-answers in the terminal, with no options, mapping, or output directory (illustrative output):
+answers in the terminal, with no options, mapping, or output directory (two synthetic jobs):
 
 ```text
-Harbor jobs: old (36 trials) -> new (36 trials), 12 common tasks
+baseline: old, 36 trials, agent my-agent 1.4.0, model lab/model-x
+candidate: new, 36 trials, agent my-agent 1.5.0, model lab/model-x
+12 common tasks
 
-               old      new     change   95% interval       verdict
-success       0.53     0.56      +0.03   -0.31 to +0.36     can't tell
-cost, USD     0.49     0.65       +32%   +25% to +40%       changed: higher
-agent time     146s     196s      +32%   +25% to +40%       changed: longer
-tokens        53.7k    72.0k      +32%   +25% to +40%       changed: higher
+             baseline   candidate   change     95% interval   verdict
+success          0.53        0.56    +0.03   -0.31 to +0.36   can't tell
+cost           $0.488      $0.655     +32%     +25% to +40%   changed: higher
+agent time       146s        196s     +33%     +25% to +41%   changed: longer
+tokens          53.7k       72.0k     +32%     +25% to +40%   changed: higher
 
-Not counted in new: 4 of 36 trials (EnvironmentStartTimeoutError 4). None in old.
-A comparison of this size finds a change of 47 points in success or 8% in cost in 4 of 5 cases.
-To check for a smaller change, plan a larger comparison and run it once. Adding runs until
-something shows up finds changes that are not there.
+- Not counted: 4 of 36 candidate trials (EnvironmentStartTimeoutError 4). Every finished baseline
+  trial counts.
+- Baseline and candidate are averages over the common tasks. For cost, time, and tokens, the change
+  is that of a typical task (geometric mean).
+- A comparison of this size finds a change of 47 points in success in 4 of 5 cases. To check for a
+  smaller change, plan a larger comparison and run it once. Adding runs until something shows up
+  finds changes that are not there.
 ```
 
 ## Evidence
@@ -60,7 +65,8 @@ times, and the exception, also for agents without ATIF and for trials that broke
 - Tasks are matched by (`source`, `task_name`). Tasks on one side only are listed and left out. A
   different `task_checksum` on the two sides is a warning: the task itself changed.
 - More than one agent or model in a side is an error that lists them; `--agent` and `--model`
-  select one. A model may be given without its provider.
+  select one. A side with a single one stays as it is, whatever its name, and a name that neither
+  side has is an error. A model may be given without its provider.
 
 ### Measurements, per trial
 
@@ -189,5 +195,9 @@ inside one job, equivalence margins, a packaged GitHub Action.
   found in 78% to 83% of cases. Discoveries: the rule for uneven numbers of trials above, and that
   an earlier draft of the output misread the detectable size as the limit below which changes are
   usually missed.
-- For step 4: the ratio is the typical one per task and can differ from the ratio of the two
-  averages when a few tasks dominate the bill. The output must not let the two be confused.
+- 2026-12-22: step 3 merged (#107) and step 4 written. The ratio is the typical one per task and can
+  differ from the ratio of the two averages when a few tasks dominate the bill, so the output says
+  which is which, and names the averages when they fall outside the interval. The detectable size is
+  given only for metrics without a `changed` verdict. The header names the agent's version, because
+  two versions of one agent are the usual comparison. A warning tells when trials of both jobs have
+  the same id.

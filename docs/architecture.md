@@ -155,6 +155,14 @@ library `tomllib`) and evaluates them against payloads. Both are pure;
 `journeygraph.reporting.diff_html` renders the comparison, and the CLI owns file reading and
 exit code `5`.
 
+`journeygraph.analytics.jobs` compares the trials of two evaluation jobs over their common tasks
+into a `journeygraph compare` payload, with the verdicts of `journeygraph.analytics.verdict`. It
+takes trials through a structural protocol and does not know Harbor;
+`journeygraph.ingestion.harbor` reads them, and `journeygraph.reporting.compare_text` renders the
+payload for the terminal and as Markdown. This path uses trial results, not canonical events, so it
+does not pass through normalization: the reader itself keeps only the fields that are listed in its
+module.
+
 Definitions are deliberately narrow:
 
 - A **path** is the complete chronological sequence of aggregate node IDs for one trace.

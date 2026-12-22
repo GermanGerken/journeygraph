@@ -8,11 +8,14 @@ from pathlib import Path
 from typing import Any
 
 from journeygraph.analytics import DEFAULT_MIN_SUPPORT, analyze_dataset
+from journeygraph.analytics._payload import as_int, as_items, as_mapping
 from journeygraph.analytics.compare import compare_analyses
+from journeygraph.analytics.jobs import compare_trials
 from journeygraph.domain.models import Issue, NormalizedDataset
 from journeygraph.exceptions import UsageError
 from journeygraph.ingestion import read_records
 from journeygraph.ingestion.atif import ATIF_STEP_MODES, read_atif
+from journeygraph.ingestion.harbor import HarborJobs, check_selection, read_harbor_jobs
 from journeygraph.ingestion.mapping import (
     FieldMapping,
     apply_mapping,
@@ -190,6 +193,7 @@ __all__ = [
     "TraceFilter",
     "analyze_file",
     "compare_files",
+    "compare_jobs",
     "load_mapping",
     "load_preset",
     "validate_file",
@@ -253,3 +257,87 @@ def write_comparison(
         force=force,
         input_paths=(comparison.baseline.input_path, comparison.candidate.input_path),
     )
+
+
+def _job_names(*paths: str | Path) -> list[str]:
+    """Directory names of the jobs, with their parent's when they are the same."""
+
+    absolute = [Path(path).resolve() for path in paths]
+    names = [path.name or str(path) for path in absolute]
+    if len(set(names)) < len(names):
+        names = [f"{path.parent.name}/{path.name}" for path in absolute]
+    return names
+
+
+def _shared_reward(baseline: HarborJobs, candidate: HarborJobs) -> str | None:
+    keys = {side.reward_key for side in (baseline, candidate)} - {None}
+    if len(keys) > 1:
+        raise UsageError(
+            "the two jobs have different rewards; choose one that both have with --reward"
+        )
+    return next(iter(keys), None)
+
+
+def _nothing_to_compare(compared: Mapping[str, object]) -> UsageError:
+    """Every task is on one side only, or has no trial that counts on one of them."""
+
+    left_out = as_items(as_mapping(compared["tasks"])["left_out"])
+    sides = []
+    for name in ("baseline", "candidate"):
+        ran = [task for task in left_out if as_int(as_mapping(task[name])["trials"])]
+        counted = sum(as_int(as_mapping(task[name])["counted"]) > 0 for task in ran)
+        sides.append(f"the {name} has {len(ran)} task(s), {counted} with a trial that counts")
+    return UsageError(
+        f"no task has a trial that counts in both jobs: {'; '.join(sides)}. Compare jobs that ran "
+        "the same tasks of the same dataset, and check why trials do not count"
+    )
+
+
+def compare_jobs(
+    baseline_path: str | Path,
+    candidate_path: str | Path,
+    *,
+    agent: str | None = None,
+    model: str | None = None,
+    reward: str | None = None,
+) -> dict[str, object]:
+    """Compare the trials of two Harbor job directories and return the comparison payload.
+
+    ``agent`` and ``model`` choose the trials of a job that holds several; ``reward`` names the
+    verifier's reward that is the result.
+    """
+
+    paths = (baseline_path, candidate_path)
+    baseline, candidate = (
+        read_harbor_jobs(path, agent=agent, model=model, reward=reward) for path in paths
+    )
+    check_selection((baseline, candidate), agent, model)
+    compared = compare_trials(
+        baseline.trials, candidate.trials, reward_key=_shared_reward(baseline, candidate)
+    )
+    if not as_mapping(compared["tasks"])["common"]:
+        raise _nothing_to_compare(compared)
+    sides = {"baseline": baseline, "candidate": candidate}
+    described = {
+        name: {
+            **as_mapping(compared[name]),
+            "name": job_name,
+            "agent": side.agent,
+            "agent_versions": sorted(
+                {trial.agent_version for trial in side.trials if trial.agent_version is not None}
+            ),
+            "model": side.model,
+            "trajectories": sum(trial.has_trajectory for trial in side.trials),
+        }
+        for (name, side), job_name in zip(sides.items(), _job_names(*paths), strict=True)
+    }
+    return {
+        **compared,
+        **described,
+        "tool_version": __version__,
+        "warnings": [
+            {"side": name, "code": issue.code, "message": issue.message, "hint": issue.hint}
+            for name, side in sides.items()
+            for issue in side.warnings
+        ],
+    }

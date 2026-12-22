@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import shlex
 import sys
 import tempfile
 from datetime import datetime
@@ -10,11 +11,13 @@ from importlib.resources import files
 from pathlib import Path
 from typing import Any, NoReturn
 
+from journeygraph.analytics._payload import as_mapping
 from journeygraph.analytics.rules import RulesError, evaluate_rules, parse_rules, summary_markdown
 from journeygraph.api import (
     DEFAULT_MIN_SUPPORT,
     analyze_file,
     compare_files,
+    compare_jobs,
     validate_file,
     write_analysis,
     write_comparison,
@@ -36,6 +39,8 @@ from journeygraph.ingestion.mapping import FieldMapping
 from journeygraph.ingestion.presets import describe_presets, load_preset, preset_text
 from journeygraph.normalization import serialize_normalized_jsonl
 from journeygraph.normalization.filters import TraceFilter, parse_outcomes, parse_timestamp
+from journeygraph.reporting.compare_text import render_compare_markdown, render_compare_text
+from journeygraph.reporting.serialize import serialize_analysis
 from journeygraph.reporting.writer import write_text_file
 from journeygraph.version import __version__
 
@@ -212,7 +217,8 @@ def build_parser() -> argparse.ArgumentParser:
             "atif. "
             "Analyze/demo artifacts: "
             "analysis.json, normalized.jsonl, report.html, graph.svg. Diff artifacts: "
-            "diff.json, diff.html. "
+            "diff.json, diff.html. Compare reads Harbor job directories and writes no files "
+            "unless asked. "
             "Exit codes: 0 success, 1 internal error, 2 validation/format/usage, 3 I/O, "
             "4 output conflict, 5 check rules failed."
         ),
@@ -255,6 +261,48 @@ def build_parser() -> argparse.ArgumentParser:
         "--force", action="store_true", help="write fixed artifacts into a non-empty directory"
     )
     analyze.set_defaults(handler=_run_analyze)
+
+    compare = subparsers.add_parser(
+        "compare",
+        help="compare two Harbor jobs: what changed, and is it real or noise",
+        description=(
+            "Compare the success, cost, agent time, and tokens of two Harbor jobs over the tasks "
+            "both ran, with a verdict for each: changed, possible change, or can't tell."
+        ),
+    )
+    compare.add_argument(
+        "baseline", type=Path, help="job directory of the old version, or a directory of its jobs"
+    )
+    compare.add_argument(
+        "candidate", type=Path, help="job directory of the new version, or a directory of its jobs"
+    )
+    compare.add_argument(
+        "--agent", metavar="NAME", help="agent to compare when a job has trials of several"
+    )
+    compare.add_argument(
+        "--model",
+        metavar="NAME",
+        help="model to compare when a job has trials of several (the provider may be left out)",
+    )
+    compare.add_argument(
+        "--reward",
+        metavar="KEY",
+        help="verifier reward that is the result (default: reward, or the only one)",
+    )
+    compare.add_argument(
+        "--json", dest="json_out", type=Path, metavar="PATH", help="also write the comparison JSON"
+    )
+    compare.add_argument(
+        "--markdown",
+        dest="markdown_out",
+        type=Path,
+        metavar="PATH",
+        help="also write the table and notes as Markdown",
+    )
+    compare.add_argument(
+        "--force", action="store_true", help="replace existing --json and --markdown files"
+    )
+    compare.set_defaults(handler=_run_compare)
 
     diff = subparsers.add_parser(
         "diff",
@@ -467,6 +515,28 @@ def _analysis_options(args: argparse.Namespace) -> dict[str, Any]:
         "success_threshold": args.success_threshold,
         "atif_steps": args.atif_steps,
     }
+
+
+def _run_compare(args: argparse.Namespace) -> int:
+    if args.json_out is not None and args.json_out == args.markdown_out:
+        raise UsageError("--json and --markdown need different paths")
+    payload = compare_jobs(
+        args.baseline, args.candidate, agent=args.agent, model=args.model, reward=args.reward
+    )
+    print(render_compare_text(payload), end="")
+    sides = (as_mapping(payload["baseline"]), as_mapping(payload["candidate"]))
+    # `diff` reads every agent below its paths, so it cannot follow a selection.
+    if args.agent is None and args.model is None and all(side["trajectories"] for side in sides):
+        paths = " ".join(shlex.quote(path.as_posix()) for path in (args.baseline, args.candidate))
+        print("\nTo see which steps changed:")
+        print(f"  journeygraph diff {paths} --format atif --cohort-key workflow --output-dir diff")
+    if args.json_out is not None:
+        write_text_file(args.json_out, serialize_analysis(payload), force=args.force)
+        print(f"JSON: {args.json_out}")
+    if args.markdown_out is not None:
+        write_text_file(args.markdown_out, render_compare_markdown(payload), force=args.force)
+        print(f"Markdown: {args.markdown_out}")
+    return 0
 
 
 def _run_diff(args: argparse.Namespace) -> int:

@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from journeygraph.exceptions import FileOperationError, FormatError, UsageError
-from journeygraph.ingestion.harbor import HarborJobs, read_harbor_jobs
+from journeygraph.ingestion.harbor import HarborJobs, check_selection, read_harbor_jobs
 
 
 def _write(path: Path, document: object) -> None:
@@ -125,11 +125,53 @@ def test_one_agent_and_model_must_be_chosen_from_a_mixed_job(tmp_path: Path) -> 
         read_harbor_jobs(job, agent="agent-y")
     with pytest.raises(UsageError, match=r"agent agent-z; found: agent-x, agent-y"):
         read_harbor_jobs(job, agent="agent-z")
-    with pytest.raises(UsageError, match=r"model m-3; found: lab/m-1"):
-        read_harbor_jobs(job, agent="agent-x", model="m-3")
+    with pytest.raises(UsageError, match=r"model m-3; found: lab/m-1, lab/m-2"):
+        read_harbor_jobs(job, agent="agent-y", model="m-3")
     for name in ("m-2", "lab/m-2"):
         chosen = read_harbor_jobs(job, agent="agent-y", model=name)
         assert [trial.location for trial in chosen.trials] == ["task-a__3"]
+        assert (chosen.agent, chosen.model) == ("agent-y", "lab/m-2")
+
+
+def test_a_job_of_one_agent_needs_no_selection_but_the_name_must_be_in_some_job(
+    tmp_path: Path,
+) -> None:
+    # Arrange: the names of the other job's agent and model.
+    old = read_harbor_jobs(_job(tmp_path, "old", "task-a__1"), agent="agent-y", model="m-2")
+    new = _trial(
+        tmp_path / "new",
+        "task-a__1",
+        agent_info={"name": "agent-y", "model_info": {"name": "m-2", "provider": "lab"}},
+    )
+    both = (old, read_harbor_jobs(new.parent))
+
+    # Act / Assert
+    assert (old.agent, old.model) == ("agent-x", "lab/m-1")
+    check_selection(both, None, None)
+    check_selection(both, "agent-y", "m-2")
+    with pytest.raises(UsageError, match=r"agent agent-z; found: agent-x, agent-y"):
+        check_selection(both, "agent-z", None)
+    with pytest.raises(UsageError, match=r"model m-3; found: lab/m-1, lab/m-2"):
+        check_selection(both, "agent-y", "m-3")
+
+
+def test_names_in_an_error_have_no_control_characters(tmp_path: Path) -> None:
+    # Arrange
+    job = _job(tmp_path, "mixed", "task-a__1")
+    _trial(job, "task-a__2", agent_info={"name": "agent-\x1b[31m"})
+
+    # Act / Assert
+    with pytest.raises(UsageError, match=r"2 agents: agent-\?\[31m, agent-x;"):
+        read_harbor_jobs(job)
+
+
+def test_a_trial_says_whether_it_has_a_trajectory(tmp_path: Path) -> None:
+    # Arrange
+    job = _job(tmp_path, "old", "task-a__1", "task-b__1")
+    _write(job / "task-b__1" / "agent" / "trajectory.json", {})
+
+    # Act / Assert
+    assert [trial.has_trajectory for trial in read_harbor_jobs(job).trials] == [False, True]
 
 
 def test_the_reward_is_named_when_there_are_several(tmp_path: Path) -> None:
