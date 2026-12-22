@@ -245,7 +245,7 @@ journeygraph compare jobs/old jobs/new
 
 Compares two [Harbor](https://github.com/harbor-framework/harbor) jobs that ran the same tasks and
 says for success, cost, agent time, and tokens whether the difference is more than noise. The output
-for two synthetic jobs:
+for the synthetic jobs of [examples/harbor-compare](../examples/harbor-compare/README.md):
 
 ```text
 baseline: old, 36 trials, agent my-agent 1.4.0, model lab/model-x
@@ -253,18 +253,18 @@ candidate: new, 36 trials, agent my-agent 1.5.0, model lab/model-x
 12 common tasks
 
              baseline   candidate   change     95% interval   verdict
-success          0.53        0.56    +0.03   -0.31 to +0.36   can't tell
-cost           $0.488      $0.655     +32%     +25% to +40%   changed: higher
-agent time       146s        196s     +33%     +25% to +41%   changed: longer
-tokens          53.7k       72.0k     +32%     +25% to +40%   changed: higher
+success          0.50        0.57    +0.07   -0.18 to +0.32   can't tell
+cost           $0.239      $0.310     +27%     +12% to +44%   changed: higher
+agent time       154s        183s     +16%    +1.4% to +32%   possible change: longer
+tokens          64.6k       83.8k     +27%     +11% to +44%   changed: higher
 
 - Not counted: 4 of 36 candidate trials (EnvironmentStartTimeoutError: 4). Every finished baseline
   trial counts.
 - Baseline and candidate are averages over the common tasks. For cost, time, and tokens, the change
   is that of a typical task (geometric mean).
-- A comparison of this size finds a change of 47 points in success in 4 of 5 cases. To check for a
-  smaller change, plan a larger comparison and run it once. Adding runs until something shows up
-  finds changes that are not there.
+- A comparison of this size finds a change of 35 points in success or 20% in agent time in 4 of 5
+  cases. To check for a smaller change, plan a larger comparison and run it once. Adding runs until
+  something shows up finds changes that are not there.
 ```
 
 **Input.** Each side is a job directory, a directory with several job directories, or one trial
@@ -325,7 +325,9 @@ does on others.
 writes the comparison with `compare_schema_version: "1.0"`, including the p-values and every task
 that was left out. `--markdown` writes the same table and notes, for example for a CI job summary.
 Existing files need `--force`. When both jobs have trajectories, the last lines give the
-[`diff`](#diff) command that shows which steps changed.
+[`diff`](#diff) command that shows which steps changed. It compares all tasks together: with
+`--cohort-key workflow`, `diff` would also list each task whose success moved, which with a few
+attempts per task is mostly noise.
 
 Names of tasks, datasets, agents, models, and exception types come from the job files and appear in
 the output. Exception messages, tracebacks, prompts, and agent output are not used.

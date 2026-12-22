@@ -15,7 +15,8 @@ changes may occur in minor versions, but they must be called out with migration 
   tell`, with the 95% interval and the size of change that a comparison of this size finds. It reads
   the trials' `result.json`, so it needs no trajectories, mapping, or output directory. Trials that
   Harbor does not count are left out and named. `--json` and `--markdown` write the comparison to
-  files, and `journeygraph.api.compare_jobs` returns it. See [Compare](docs/cli.md#compare).
+  files, and `journeygraph.api.compare_jobs` returns it. See [Compare](docs/cli.md#compare) and the
+  runnable [harbor-compare example](examples/harbor-compare/README.md).
 
 ### Fixed
 
@@ -28,6 +29,8 @@ changes may occur in minor versions, but they must be called out with migration 
 - Harbor trials that have a `result.json` but no trajectory are no longer left out silently. The
   importer counts them in one `atif_missing_trajectory` warning, and `diff` prints it for each
   side.
+- The links and the image of the README work on the PyPI page, where they were relative and led
+  nowhere.
 
 ## [0.8.2] - 2026-12-22
 

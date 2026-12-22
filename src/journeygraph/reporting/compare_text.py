@@ -66,7 +66,9 @@ def _size(scale: object, value: float, *, sign: str = "+") -> str:
 
     if scale == "ratio":
         percent = (value - 1) * 100
-        text = f"{percent:{sign},.0f}%" if abs(percent) >= 10 else f"{percent:{sign}.1f}%"
+        # 9.96 is 10%, not 10.0%.
+        decimals = 0 if abs(percent) >= 9.95 else 1
+        text = f"{percent:{sign},.{decimals}f}%"
     else:
         text = f"{value:{sign}.3f}" if 0 < abs(value) < 0.01 else f"{value:{sign}.2f}"
     return text if any(digit in text for digit in "123456789") else text.lstrip("+-")
