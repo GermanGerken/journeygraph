@@ -8,6 +8,8 @@ changes may occur in minor versions, but they must be called out with migration 
 
 ## Unreleased
 
+## [0.8.2] - 2026-12-22
+
 ### Fixed
 
 - Parquet and CSV metadata keys that a row lacks no longer count as null values. An Arrow
