@@ -8,15 +8,119 @@ changes may occur in minor versions, but they must be called out with migration 
 
 ## Unreleased
 
+### Fixed
+
+- Parquet and CSV metadata keys that a row lacks no longer count as null values. An Arrow
+  struct has every field in every row and a CSV header has every column, so a step without a
+  key held a null field or an empty cell, and analysis counted that null as a cohort value:
+  with the cohort set only on later steps, every trace landed in one `null` cohort and was
+  counted as conflicting. Null struct fields (at any depth) and empty `metadata.*` cells are
+  now absent keys, so these files normalize like the JSON Lines they came from. With
+  `--mapping` and in presets, a null source value for a `[metadata]` key also leaves the key
+  absent. Parquet float32 values are read by their shortest decimal form, so a stored `0.1`
+  is no longer `0.10000000149011612` and rejected for its precision.
+- CSV input no longer loses rows after an unclosed quote. A quoted field that was never
+  closed read the rest of the file into one cell, so the remaining rows were silently missing
+  and their text became part of a value; text after a closing quote was silently joined to
+  the field. Both are now a `malformed_csv` error that names the row. Rows whose cells are all
+  empty, as spreadsheet exports write them, are skipped like blank lines instead of failing
+  the import, and row numbers in messages count blank rows, so they match the row in a
+  spreadsheet. This applies to canonical CSV and to CSV read with `--mapping`.
+- The OTLP importers (`otlp-json`, `otlp-jsonl`, `otlp-proto`, `otlp-proto-file`) accept two
+  valid encodings that failed the whole file. An attribute with an empty value, which OTLP
+  allows, or with the Profiling-only `string_value_strindex`, was an `invalid_otlp_attribute`
+  error; it now counts as an absent value. A resource without scope spans or a scope without
+  spans, which protobuf encodes by leaving the list out, was an `invalid_otlp_shape` error; it
+  now adds no events.
+- The ATIF importer reads subagent references in system steps. Harbor's Terminus-2 agent
+  records its context-summarization subagents in a `source: "system"` step and stores them in
+  other files; only agent steps were read, so these subagents were left out without the
+  documented `atif_external_subagent` warning. An embedded subagent that a system step
+  references now starts at that step, under the root, instead of after the last agent step.
+  `docs/schema.md` also notes that an agent step with `llm_call_count` above 1 is one `llm`
+  step.
+- The ATIF importer follows `continued_trajectory_ref`. Harbor's Terminus-2 agent with
+  `linear_history` continues a run in `trajectory.cont-1.json`, `trajectory.cont-2.json`, and
+  so on after each context summarization, and only `trajectory.json` was read: the steps,
+  tokens, and cost after the first summarization were missing without a warning. The segments
+  of a run now form one trace. A continuation that cannot be followed gets an
+  `atif_continuation_not_followed` warning.
+
+## [0.8.1] - 2026-12-18
+
+### Changed
+
+- `diff.html` leads with the best-calibrated interval. For duration and cost over cohorts on
+  both sides, the paired ratio now comes first and the paired difference after it; for the mean
+  score, the paired interval comes before the Welch interval, which is now labelled unpaired.
+  The Welch fallback in the metrics table is labelled unpaired too. When cohorts have fewer
+  than 3 traces on a side (median), the ratio keeps its place and is labelled as one that can
+  drift for large changes. `diff.json` is unchanged.
+- `diff.html` shows metric values and changes with four significant digits and no exponent
+  notation: 1.275 rather than 1.27535, and 1,020,891 rather than 1.02089e+06. Values of 1,000
+  or more are shown to the unit. `diff.json` keeps the full values.
+- Change statements in `diff.json`, `diff.html` ("Notable changes") and the `diff` command output
+  write cost and duration values the same way: "Event p95 duration (ms) moved from 1,020,891 to
+  649,491" rather than "from 1.02089e+06 to 649491". The values in `diff.json` are unchanged.
+
+### Fixed
+
+- OTLP input maps the OpenTelemetry GenAI operation `retrieval` (`gen_ai.operation.name`) to
+  the `retriever` operation type, as OpenInference `RETRIEVER` spans already were. Retrieval
+  spans used to keep their span kind and appeared as `client` steps.
+- OTLP/JSON input accepts `doubleValue` attributes encoded as strings, as the protobuf JSON
+  mapping allows: decimal strings and `"NaN"`, `"Infinity"`, and `"-Infinity"`. The
+  OpenTelemetry Collector writes non-finite doubles this way, and one such attribute, even
+  one JourneyGraph does not read, failed the whole file. The protobuf input already accepted
+  these values. A non-finite cost is ignored.
+- The `langsmith-runs` preset maps the LangSmith run statuses `INTERRUPTED` (to `error`) and
+  `CANCELLED` (to `unset`, since the run was stopped on purpose). Before, one such run failed
+  the whole file with `invalid_status`. The preset documentation also names the selects needed
+  for tokens and cost, and warns that `include_subtree_usage` would count child usage twice.
+- The `langfuse-observations` preset no longer rejects exports that contain `EVENT`
+  observations. Langfuse events have no end time, so their `end_time` is null and every such
+  export failed validation; they now get duration 0. Any other observation without
+  `end_time` is still a validation error. Mappings can do the same with the new
+  `[duration] instant_types` list of source operation types.
+- Show the subcommand's usage when `analyze`, `diff`, or `check` receives an invalid
+  `--outcome` filter.
+
+## [0.8.0] - 2026-12-11
+
 ### Added
 
-- `--atif-steps tool-call` for `--format atif`: reads trajectories that record one tool call
-  per agent step, as the PLE competition kit writes them, without counting every tool call as
-  a model inference. In the default mode such trajectories get an `atif_tool_call_steps`
-  warning that suggests the option.
-- `journeygraph inspect` suggests the `score` field for a numeric column named like `score`,
-  `reward`, or `grade` whose values all lie from 0 to 1, and reports such columns with the new
-  `unit_interval` hint.
+- `diff` reports duration and cost changes with 95% intervals, as it already did for the mean
+  score. `metrics.trace_wall_ms` is the mean wall time per trace (first event start to last
+  event end, so parallel tool calls count once) and `metrics.trace_work_ms` the mean work done
+  (summed self time of events, so a span wrapping its tool spans counts once); with parallel
+  calls the two can move in opposite directions. Both, and `mean_cost_per_trace`, get a Welch
+  interval, a paired interval over the cohorts on both sides, and a paired ratio (1.41 reads as
+  41% more). `diff.html` shows the interval for every metric, names the cohorts behind a paired
+  interval, and flags one over fewer than 3. `diff.json` is now schema 1.4
+  ([#80](https://github.com/GermanGerken/journeygraph/issues/80)).
+- `analysis.json` 1.5 adds `trace_metrics`: per-trace wall time, work done, and cost, with
+  mean and standard deviation, overall and per cohort, so stored analyses can be compared.
+
+### Changed
+
+- The package description, README opening, and `journeygraph --help` now say what the tool is
+  for: comparing AI agent runs between versions.
+
+### Fixed
+
+- The ATIF importer accepts a PLE competition kit run folder as a whole. The kit copies each
+  trajectory to the run's `artifacts/`, which made the directory a `duplicate_atif_trace`
+  error. Byte-identical trajectory files are now imported once, from the Harbor trial
+  directory when one of them is in it, and each skipped copy gets an `atif_identical_copy`
+  warning. Files that share a `session_id` but differ, or identical files in two trial
+  directories, are still an error.
+- `docs/schema.md` no longer says that the ATIF trial reward is dropped: since 0.6.0 it is the
+  root's `score`.
+
+## [0.7.0] - 2026-12-06
+
+### Added
+
 - `journeygraph check` rules for the evaluation score: `min_mean_score` (threshold; fails
   when no score is present) and `max_mean_score_drop` (regression against `--baseline`,
   absolute).
@@ -25,6 +129,13 @@ changes may occur in minor versions, but they must be called out with migration 
   over the named cohorts on both sides (`metrics.mean_score.paired_interval`), which suits two
   runs of the same tasks. `diff.html` shows both. The Student t quantiles are computed with the
   standard library; there is still no runtime dependency.
+- `journeygraph inspect` suggests the `score` field for a numeric column named like `score`,
+  `reward`, or `grade` whose values all lie from 0 to 1, and reports such columns with the new
+  `unit_interval` hint.
+- `--atif-steps tool-call` for `--format atif`: reads trajectories that record one tool call
+  per agent step, as the PLE competition kit writes them, without counting every tool call as
+  a model inference. In the default mode such trajectories get an `atif_tool_call_steps`
+  warning that suggests the option.
 
 ### Changed
 
@@ -323,7 +434,10 @@ set that business outcome explicitly; otherwise the trace is reported as `unknow
 Version headings and release dates are added only for authorized release candidates and must
 match the final published release.
 
-[Unreleased]: https://github.com/GermanGerken/journeygraph/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/GermanGerken/journeygraph/compare/v0.8.1...HEAD
+[0.8.1]: https://github.com/GermanGerken/journeygraph/compare/v0.8.0...v0.8.1
+[0.8.0]: https://github.com/GermanGerken/journeygraph/compare/v0.7.0...v0.8.0
+[0.7.0]: https://github.com/GermanGerken/journeygraph/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/GermanGerken/journeygraph/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/GermanGerken/journeygraph/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/GermanGerken/journeygraph/compare/v0.3.0...v0.4.0

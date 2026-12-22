@@ -201,3 +201,172 @@ def test_atif_steps_without_atif_is_a_usage_error(
     result.assert_exit(2)
     assert_no_traceback(result)
     assert "--atif-steps applies only to --format atif" in result.stderr
+
+
+def test_a_kit_run_folder_with_exported_copies_compares_task_by_task(
+    cli: Callable[..., CommandResult], tmp_path: Path
+) -> None:
+    # Arrange: two run folders laid out as the PLE kit writes them, each with an exported
+    # copy of every trajectory under artifacts/ next to the trial directories.
+    runs = []
+    for name, reward in (("base", 0.25), ("variant", 0.5)):
+        run = tmp_path / name
+        _write_run(run / "attempt1" / "jobs" / "dev", {"task-a__1": (reward, ["bash", "bash"])})
+        source = run / "attempt1" / "jobs" / "dev" / "task-a__1" / "agent" / "trajectory.json"
+        copy = run / "artifacts" / "task-a" / "trajectory.json"
+        copy.parent.mkdir(parents=True)
+        copy.write_bytes(source.read_bytes())
+        runs.append(run)
+
+    # Act
+    result = cli(
+        "diff",
+        runs[0],
+        runs[1],
+        "--format",
+        "atif",
+        "--cohort-key",
+        "workflow",
+        "--min-support",
+        "1",
+        "--output-dir",
+        tmp_path / "diff",
+    )
+
+    # Assert: each trajectory is imported once, from its trial, so the reward is kept.
+    result.assert_exit(0)
+    assert_no_traceback(result)
+    assert "compared: 1 baseline trace(s), 1 candidate trace(s)" in result.stdout
+    diff = read_json(tmp_path / "diff" / "diff.json")
+    assert diff["metrics"]["mean_score"]["delta"] == 0.25
+    assert _CONTENT_SENTINEL not in result.stdout + result.stderr
+
+
+def test_validate_joins_a_continued_trajectory_into_one_trace(
+    cli: Callable[..., CommandResult], tmp_path: Path
+) -> None:
+    # Arrange
+    agent_dir = tmp_path / "job" / "task-c__3" / "agent"
+    agent_dir.mkdir(parents=True)
+    names = ["trajectory.json", "trajectory.cont-1.json", "trajectory.cont-2.json"]
+    for number, name in enumerate(names):
+        steps: list[dict[str, object]] = []
+        if number:
+            steps.append(
+                {
+                    "step_id": 1,
+                    "source": "agent",
+                    "message": _CONTENT_SENTINEL,
+                    "is_copied_context": True,
+                }
+            )
+        steps.append(
+            {
+                "step_id": 2,
+                "timestamp": f"2026-12-01T10:0{number}:00Z",
+                "source": "agent",
+                "message": _CONTENT_SENTINEL,
+                "tool_calls": [
+                    {
+                        "tool_call_id": "c",
+                        "function_name": "exec",
+                        "arguments": {"c": _CONTENT_SENTINEL},
+                    }
+                ],
+                "metrics": {"prompt_tokens": 100 * (number + 1)},
+            }
+        )
+        document: dict[str, object] = {
+            "schema_version": "ATIF-v1.7",
+            "session_id": "task-c__3" + (f"-cont-{number}" if number else ""),
+            "agent": {"name": "terminus-2", "version": "2"},
+            "steps": steps,
+        }
+        if number + 1 < len(names):
+            document["continued_trajectory_ref"] = names[number + 1]
+        (agent_dir / name).write_text(json.dumps(document), encoding="utf-8")
+    normalized = tmp_path / "normalized.jsonl"
+
+    # Act
+    result = cli("validate", tmp_path / "job", "--format", "atif", "--normalized-out", normalized)
+
+    # Assert
+    result.assert_exit(0)
+    assert_no_traceback(result)
+    assert "valid: 7 event(s), 1 trace(s)" in result.stdout
+    assert "[atif_continuation" not in result.stdout
+    text = normalized.read_text(encoding="utf-8")
+    assert _CONTENT_SENTINEL not in text
+    rows = [json.loads(line) for line in text.splitlines()]
+    assert {row["trace_id"] for row in rows} == {"task-c__3"}
+    assert sum(row.get("input_tokens", 0) for row in rows) == 600
+    assert "cont-2.step-2.call-1" in {row["step_id"] for row in rows}
+
+
+def test_validate_reads_subagents_that_a_system_step_references(
+    cli: Callable[..., CommandResult], tmp_path: Path
+) -> None:
+    # Arrange
+    agent_dir = tmp_path / "job" / "task-d__4" / "agent"
+    agent_dir.mkdir(parents=True)
+    exec_call = {"tool_call_id": "c2", "function_name": "exec", "arguments": {}}
+    summary = {
+        "schema_version": "ATIF-v1.7",
+        "trajectory_id": "summary",
+        "agent": {"name": "terminus-2-summarization-summary", "version": "2"},
+        "steps": [
+            {
+                "step_id": 1,
+                "source": "agent",
+                "message": _CONTENT_SENTINEL,
+                "metrics": {"prompt_tokens": 50},
+            }
+        ],
+    }
+    document = {
+        "schema_version": "ATIF-v1.7",
+        "session_id": "task-d__4",
+        "agent": {"name": "terminus-2", "version": "2"},
+        "steps": [
+            {"step_id": 1, "source": "user", "message": _CONTENT_SENTINEL},
+            {
+                "step_id": 2,
+                "source": "agent",
+                "message": _CONTENT_SENTINEL,
+                "tool_calls": [exec_call],
+            },
+            {
+                "step_id": 3,
+                "source": "system",
+                "message": _CONTENT_SENTINEL,
+                "observation": {
+                    "results": [
+                        {
+                            "subagent_trajectory_ref": [
+                                {"trajectory_id": "summary"},
+                                {"trajectory_path": "trajectory.summarization-1-questions.json"},
+                            ]
+                        }
+                    ]
+                },
+            },
+            {"step_id": 4, "source": "agent", "message": _CONTENT_SENTINEL},
+        ],
+        "subagent_trajectories": [summary],
+    }
+    (agent_dir / "trajectory.json").write_text(json.dumps(document), encoding="utf-8")
+    normalized = tmp_path / "normalized.jsonl"
+
+    # Act
+    result = cli("validate", tmp_path / "job", "--format", "atif", "--normalized-out", normalized)
+
+    # Assert
+    result.assert_exit(0)
+    assert_no_traceback(result)
+    assert "valid: 6 event(s), 1 trace(s)" in result.stdout
+    assert "[atif_external_subagent]" in result.stdout
+    text = normalized.read_text(encoding="utf-8")
+    assert _CONTENT_SENTINEL not in text
+    rows = {json.loads(line)["step_id"]: json.loads(line) for line in text.splitlines()}
+    assert rows["sub.summary.agent"]["parent_step_id"] == "agent"
+    assert rows["sub.summary.step-1"]["input_tokens"] == 50

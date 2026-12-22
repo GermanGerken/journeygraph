@@ -121,6 +121,31 @@ def test_outcome_and_time_filters_restrict_every_artifact(
 
 
 @pytest.mark.parametrize(
+    ("command", "inputs"),
+    [
+        ("analyze", (FIXTURE, "--output-dir", "output")),
+        ("diff", (FIXTURE, FIXTURE, "--output-dir", "output")),
+        ("check", (FIXTURE, "--rules", "unused.toml")),
+    ],
+)
+def test_invalid_outcome_shows_subcommand_usage(
+    cli: Callable[..., CommandResult], fixture_dir: Path, command: str, inputs: tuple[str, ...]
+) -> None:
+    # Arrange
+    arguments = [fixture_dir / arg if arg == FIXTURE else arg for arg in inputs]
+
+    # Act
+    result = cli(command, *arguments, "--outcome", "success", "--outcome", "victory")
+
+    # Assert
+    result.assert_exit(2)
+    assert result.stderr.startswith(f"usage: journeygraph {command} ")
+    assert f"journeygraph {command}: error: argument --outcome:" in result.stderr
+    assert "got victory" in result.stderr
+    assert_no_traceback(result)
+
+
+@pytest.mark.parametrize(
     ("arguments", "message"),
     [
         (("--outcome", "victory"), "--outcome"),

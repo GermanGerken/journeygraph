@@ -250,6 +250,62 @@ def test_duration_pairs_reject_values_that_are_not_instants(begin: object) -> No
     assert "begin / finish" in caught.value.issues[0].message
 
 
+_INSTANT = '[duration]\nstart = "begin"\nend = "finish"\ninstant_types = ["event"]\n'
+
+
+@pytest.mark.parametrize("finish", [None, "absent"])
+def test_instant_types_without_an_end_have_zero_duration(finish: object) -> None:
+    # Arrange
+    mapping = parse_mapping(_mapping(_INSTANT, duration=""))
+    data = _base(kind="event", begin="2026-09-21T10:00:00Z", finish=finish)
+    if finish == "absent":
+        del data["finish"]
+
+    # Act
+    mapped = apply_mapping([_record(data)], mapping).records[0].data
+
+    # Assert
+    assert mapped["duration_ms"] == "0"
+
+
+def test_instant_types_with_an_end_subtract_as_usual() -> None:
+    mapping = parse_mapping(_mapping(_INSTANT, duration=""))
+    data = _base(kind="event", begin="2026-09-21T10:00:00Z", finish="2026-09-21T10:00:00.25Z")
+    assert apply_mapping([_record(data)], mapping).records[0].data["duration_ms"] == "250"
+
+
+@pytest.mark.parametrize(
+    ("kind", "begin", "finish"),
+    [
+        ("tool", "2026-09-21T10:00:00Z", None),
+        ("event", None, None),
+        ("event", "2026-09-21T10:00:00Z", "later"),
+        (True, "2026-09-21T10:00:00Z", None),
+    ],
+)
+def test_instant_types_still_reject_other_missing_or_invalid_ends(
+    kind: object, begin: object, finish: object
+) -> None:
+    # Arrange
+    mapping = parse_mapping(_mapping(_INSTANT, duration=""))
+
+    # Act
+    with pytest.raises(ValidationError) as caught:
+        apply_mapping([_record(_base(kind=kind, begin=begin, finish=finish))], mapping)
+
+    # Assert
+    assert caught.value.issues[0].location == "line 1.duration_ms"
+
+
+def test_instant_types_match_the_source_value_before_value_maps() -> None:
+    mapping = parse_mapping(
+        _mapping(_INSTANT + '[values.operation_type]\nevent = "internal"\n', duration="")
+    )
+    data = _base(kind="event", begin="2026-09-21T10:00:00Z", finish=None)
+    mapped = apply_mapping([_record(data)], mapping).records[0].data
+    assert (mapped["operation_type"], mapped["duration_ms"]) == ("internal", "0")
+
+
 def test_missing_required_and_optional_paths() -> None:
     mapping = parse_mapping(_REQUIRED + 'duration_ms = "ms"\noutcome = "result"\n')
     data = dict(_base())
@@ -316,6 +372,24 @@ def test_ignored_fields_warning_names_only_a_count() -> None:
         (_mapping('[duration]\nstart = "a"\n', duration=""), "field (with optional unit)"),
         (_mapping('[duration]\nstart = "a"\nend = "b"\nunit = "s"\n', duration=""), "field (with"),
         (_mapping('[duration]\nlength = "a"\n', duration=""), "duration accepts only"),
+        (
+            _mapping('[duration]\nfield = "ms"\ninstant_types = ["event"]\n', duration=""),
+            "instant_types needs start and end",
+        ),
+        (
+            _mapping('[duration]\nstart = "a"\nend = "b"\ninstant_types = []\n', duration=""),
+            "non-empty list of strings",
+        ),
+        (
+            _mapping('[duration]\nstart = "a"\nend = "b"\ninstant_types = "x"\n', duration=""),
+            "non-empty list of strings",
+        ),
+        (
+            _REQUIRED.replace('operation_type = "kind"\n', "")
+            + '[constants]\noperation_type = "tool"\n'
+            + '[duration]\nstart = "a"\nend = "b"\ninstant_types = ["tool"]\n',
+            "instant_types needs fields.operation_type",
+        ),
         (_REQUIRED, "required field(s) not mapped: duration_ms"),
         (
             _REQUIRED.replace('timestamp = "at"\n', "") + 'duration_ms = "ms"\n[constants]\n'
@@ -383,3 +457,16 @@ def test_indexed_paths_read_array_elements_and_count_the_array_as_used() -> None
     assert "parent_step_id" not in mapped.records[2].data
     assert mapped.ignored_path_count == 0
     assert parse_path("ancestors[-1]").key_prefix == ("ancestors",)
+
+
+def test_null_metadata_source_values_leave_the_key_absent() -> None:
+    # Arrange: CSV cells and Parquet columns hold null where a record lacks the value.
+    mapping = parse_mapping(_mapping('[metadata]\nenvironment = "env.name"\n'))
+    records = [_record(_base(env={"name": None})), _record(_base(env={"name": "prod"}), 1)]
+
+    # Act
+    mapped = apply_mapping(records, mapping)
+
+    # Assert
+    assert "metadata" not in mapped.records[0].data
+    assert mapped.records[1].data["metadata"] == {"environment": "prod"}

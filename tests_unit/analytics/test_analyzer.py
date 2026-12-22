@@ -41,7 +41,7 @@ def test_analysis_matches_manual_totals_paths_and_transitions(
     analysis = analyze_dataset(analytical_dataset)
 
     # Assert
-    assert analysis["schema_version"] == ANALYSIS_SCHEMA_VERSION == "1.4"
+    assert analysis["schema_version"] == ANALYSIS_SCHEMA_VERSION == "1.5"
     assert analysis["totals"] == {
         "input_records": 20,
         "events": 18,
@@ -410,3 +410,103 @@ def test_trace_score_is_the_last_supplied_and_summarized_per_cohort() -> None:
     assert cohorts["x"]["scores"]["std"] == pytest.approx(0.282842712475)
     assert cohorts["y"]["scores"]["count"] == 0
     assert cohorts["y"]["scores"]["std"] is None
+
+
+def _timed_record(
+    index: int,
+    trace_id: str,
+    step: str,
+    start_ms: int,
+    duration_ms: int,
+    cost: float | None,
+    parent: str | None = None,
+) -> SourceRecord:
+    seconds, millis = divmod(start_ms, 1000)
+    return SourceRecord(
+        {
+            "schema_version": "1.0",
+            "trace_id": trace_id,
+            "step_id": step,
+            "timestamp": f"2026-01-01T00:00:{seconds:02d}.{millis:03d}Z",
+            "operation_type": "tool",
+            "component": step,
+            "duration_ms": duration_ms,
+            "status": "ok",
+            "outcome": "success",
+            "metadata": {"cohort": trace_id},
+            **({"cost_usd": cost} if cost is not None else {}),
+            **({"parent_step_id": parent} if parent is not None else {}),
+        },
+        f"line {index + 1}",
+        index + 1,
+    )
+
+
+def test_trace_wall_time_counts_parallel_events_once_and_work_sums_them() -> None:
+    # Arrange: both traces run plan (100 ms), tools a (1000 ms) and b (2000 ms), then summarize
+    # (100 ms). In "seq" the tools run one after the other; in "par" they start together.
+    # seq: wall 0..3200 = 3200, work 3200; par: wall 0..2200 = 2200, work 3200.
+    # Only seq supplies a cost (0.01 + 0.02).
+    steps = {
+        "seq": (("plan", 0, 100, 0.01), ("a", 100, 1000, 0.02), ("b", 1100, 2000, None),
+                ("summarize", 3100, 100, None)),
+        "par": (("plan", 0, 100, None), ("a", 100, 1000, None), ("b", 100, 2000, None),
+                ("summarize", 2100, 100, None)),
+    }  # fmt: skip
+    rows = [(trace_id, *step) for trace_id, trace_steps in steps.items() for step in trace_steps]
+    records = [_timed_record(index, *row) for index, row in enumerate(rows)]
+    dataset = normalize_records(records, input_format="jsonl")
+
+    # Act
+    analysis = analyze_dataset(dataset)
+
+    # Assert
+    metrics = analysis["trace_metrics"]
+    assert metrics["scope"] == "traces"
+    assert (metrics["wall_ms"]["min"], metrics["wall_ms"]["max"]) == (2200, 3200)
+    assert metrics["wall_ms"]["mean"] == 2700
+    assert metrics["wall_ms"]["std"] == pytest.approx(707.106781187)
+    assert (metrics["work_ms"]["mean"], metrics["work_ms"]["std"]) == (3200, 0)
+    assert (metrics["cost_usd"]["count"], metrics["cost_usd"]["missing_count"]) == (1, 1)
+    assert metrics["cost_usd"]["sum"] == 0.03
+    cohorts = {item["value"]: item["trace_metrics"] for item in analysis["cohorts"]["items"]}
+    assert cohorts["par"]["wall_ms"]["mean"] == 2200
+    assert cohorts["par"]["work_ms"]["mean"] == 3200
+    assert cohorts["seq"]["wall_ms"]["std"] is None
+
+
+def test_trace_work_subtracts_child_time_inside_its_parent() -> None:
+    # Arrange: "nested" is shaped like OpenTelemetry spans. agent 0..3000 wraps tool 1000..2000,
+    # which wraps lookup 1200..1500; retry 2500..3500 is agent's child and half outside it.
+    #   self time: agent 3000 - (1000 + 500) = 1500; tool 1000 - 300 = 700; lookup 300;
+    #   retry 1000 -> work 3500 (the plain sum would be 5300); wall 0..3500 = 3500.
+    # "causal": plan 0..100 is the parent of a 100..1100 but does not contain it, so nothing is
+    # subtracted: work 100 + 1000 = 1100.
+    # "parallel": step 0..3000 runs two tool calls at once, 500..2500 and 600..2600. Their union
+    # (2100), not their sum (4000), is subtracted: self time 900, work 900 + 2000 + 2000 = 4900.
+    steps = {
+        "nested": (("agent", 0, 3000, None), ("tool", 1000, 1000, "agent"),
+                   ("lookup", 1200, 300, "tool"), ("retry", 2500, 1000, "agent")),
+        "causal": (("plan", 0, 100, None), ("a", 100, 1000, "plan")),
+        "parallel": (("step", 0, 3000, None), ("tool_a", 500, 2000, "step"),
+                     ("tool_b", 600, 2000, "step")),
+    }  # fmt: skip
+    records = [
+        _timed_record(index, trace_id, step, start, duration, None, parent)
+        for index, (trace_id, (step, start, duration, parent)) in enumerate(
+            (trace_id, step) for trace_id, trace_steps in steps.items() for step in trace_steps
+        )
+    ]
+    dataset = normalize_records(records, input_format="jsonl")
+
+    # Act
+    analysis = analyze_dataset(dataset)
+
+    # Assert
+    cohorts = {item["value"]: item["trace_metrics"] for item in analysis["cohorts"]["items"]}
+    assert cohorts["nested"]["work_ms"]["mean"] == 3500
+    assert cohorts["nested"]["wall_ms"]["mean"] == 3500
+    assert cohorts["causal"]["work_ms"]["mean"] == 1100
+    assert cohorts["causal"]["wall_ms"]["mean"] == 1100
+    assert cohorts["parallel"]["work_ms"]["mean"] == 4900
+    assert cohorts["parallel"]["wall_ms"]["mean"] == 3000

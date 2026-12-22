@@ -315,6 +315,50 @@ def test_malformed_otlp_fields_fail_with_actionable_safe_errors(
     assert "Fix:" in message
 
 
+def _with_child_cost(value: object) -> dict[str, object]:
+    payload = copy.deepcopy(_official_otlp_payload())
+    spans = payload["resourceSpans"][0]["scopeSpans"][0]["spans"]  # type: ignore[index]
+    for attribute in spans[1]["attributes"]:
+        if attribute["key"] == "llm.cost.total":
+            attribute["value"] = {"doubleValue": value}
+    return payload
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [("0.004", Decimal("0.004")), ("4e-3", Decimal("0.004")), ("NaN", None), ("Infinity", None)],
+)
+def test_string_encoded_doubles_are_decoded_as_protobuf_json_allows(
+    tmp_path: Path, value: str, expected: Decimal | None
+) -> None:
+    # Arrange
+    input_path = tmp_path / "doubles.json"
+    _write_payload(input_path, _with_child_cost(value))
+
+    # Act
+    dataset = validate_file(input_path, input_format="otlp-json")
+
+    # Assert
+    child = next(event for event in dataset.events if event.step_id == _CHILD_SPAN_ID.lower())
+    assert child.cost_usd == expected
+
+
+@pytest.mark.parametrize("value", ["", "nan", "inf", " 1", "1_0", "0x10", "+1", "1.", None])
+def test_malformed_double_strings_are_rejected(tmp_path: Path, value: object) -> None:
+    # Arrange
+    input_path = tmp_path / "doubles.json"
+    _write_payload(input_path, _with_child_cost(value))
+
+    # Act
+    with pytest.raises(Exception) as exc_info:
+        validate_file(input_path, input_format="otlp-json")
+
+    # Assert
+    assert exc_info.type.__name__ == "FormatError"
+    assert "[invalid_otlp_attribute]" in str(exc_info.value)
+    assert "doubleValue is not numeric" in str(exc_info.value)
+
+
 def _genai_span(span_id: str, name: str, offset_ms: int, attributes: list[object]) -> object:
     start_ns = 1_767_225_600_000_000_000 + offset_ms * 1_000_000
     return {
@@ -368,6 +412,15 @@ def test_genai_semconv_attributes_set_operation_type_component_and_agent(
             6,
             [_attribute("gen_ai.operation.name", "stringValue", "invoke_workflow")],
         ),
+        {
+            **_genai_span(  # type: ignore[dict-item]
+                "3333333333333337",
+                "retrieval docs-index",
+                7,
+                [_attribute("gen_ai.operation.name", "stringValue", "retrieval")],
+            ),
+            "kind": 3,
+        },
         _genai_span(
             "3333333333333335",
             "custom step",
@@ -400,6 +453,7 @@ def test_genai_semconv_attributes_set_operation_type_component_and_agent(
         ("llm", "generate_content", "planner"),
         ("tool", "lookup", None),
         ("chain", "invoke_workflow planner", None),
+        ("retriever", "retrieval docs-index", None),
         ("internal", "custom step", None),
         ("tool", "openinference wins", None),
     ]
@@ -470,3 +524,101 @@ def test_genai_inference_component_is_the_operation_not_the_model(tmp_path: Path
         ("llm", "model-c", "model-c"),  # an explicit llm.model_name still names the step
         ("internal", "custom model-d", None),  # unknown operation: span name as before
     ]
+
+
+def _with_child_attributes(*attributes: dict[str, object]) -> dict[str, object]:
+    payload = copy.deepcopy(_official_otlp_payload())
+    spans = payload["resourceSpans"][0]["scopeSpans"][0]["spans"]  # type: ignore[index]
+    spans[1]["attributes"].extend(attributes)
+    return payload
+
+
+def test_empty_and_unknown_attribute_values_are_absent(tmp_path: Path) -> None:
+    # Arrange: OTLP allows an empty AnyValue; string_value_strindex belongs to Profiling.
+    plain_path = tmp_path / "plain.json"
+    empty_path = tmp_path / "empty-values.json"
+    _write_payload(plain_path, _official_otlp_payload())
+    _write_payload(
+        empty_path,
+        _with_child_attributes(
+            {"key": "app.empty", "value": {}},
+            {"key": "app.missing"},
+            {"key": "app.null", "value": None},
+            {"key": "app.profile", "value": {"stringValueStrindex": 3}},
+        ),
+    )
+
+    # Act
+    plain = validate_file(plain_path, input_format="otlp-json")
+    with_empty_values = validate_file(empty_path, input_format="otlp-json")
+
+    # Assert
+    assert with_empty_values.events == plain.events
+
+
+def test_an_attribute_value_with_two_variants_is_rejected(tmp_path: Path) -> None:
+    # Arrange
+    input_path = tmp_path / "two-variants.json"
+    _write_payload(
+        input_path,
+        _with_child_attributes({"key": "app.both", "value": {"stringValue": "a", "intValue": "1"}}),
+    )
+
+    # Act
+    with pytest.raises(Exception) as exc_info:
+        validate_file(input_path, input_format="otlp-json")
+
+    # Assert
+    assert exc_info.type.__name__ == "FormatError"
+    assert "[invalid_otlp_attribute]" in str(exc_info.value)
+    assert "at most one value field" in str(exc_info.value)
+
+
+def test_resources_and_scopes_without_spans_contribute_no_events(tmp_path: Path) -> None:
+    # Arrange: protobuf cannot encode an empty list, and its JSON mapping may omit one.
+    plain_path = tmp_path / "plain.json"
+    sparse_path = tmp_path / "sparse.json"
+    _write_payload(plain_path, _official_otlp_payload())
+    payload = copy.deepcopy(_official_otlp_payload())
+    resource_spans = payload["resourceSpans"]
+    assert isinstance(resource_spans, list)
+    resource_spans[0]["scopeSpans"].append({"scope": {"name": "idle-scope"}})
+    resource_spans.append(
+        {"resource": {"attributes": [_attribute("service.name", "stringValue", "idle")]}}
+    )
+    _write_payload(sparse_path, payload)
+
+    # Act
+    plain = validate_file(plain_path, input_format="otlp-json")
+    sparse = validate_file(sparse_path, input_format="otlp-json")
+
+    # Assert
+    assert sparse.events == plain.events
+
+
+@pytest.mark.parametrize(
+    ("resource_span", "location"),
+    [
+        ({"scopeSpans": {"spans": []}}, "resourceSpans[1].scopeSpans"),
+        ({"scopeSpans": [{"spans": "none"}]}, "resourceSpans[1].scopeSpans[0].spans"),
+    ],
+)
+def test_repeated_fields_of_the_wrong_type_are_still_rejected(
+    tmp_path: Path, resource_span: dict[str, object], location: str
+) -> None:
+    # Arrange
+    input_path = tmp_path / "wrong-shape.json"
+    payload = copy.deepcopy(_official_otlp_payload())
+    resource_spans = payload["resourceSpans"]
+    assert isinstance(resource_spans, list)
+    resource_spans.append(resource_span)
+    _write_payload(input_path, payload)
+
+    # Act
+    with pytest.raises(Exception) as exc_info:
+        validate_file(input_path, input_format="otlp-json")
+
+    # Assert
+    assert exc_info.type.__name__ == "FormatError"
+    assert "[invalid_otlp_shape]" in str(exc_info.value)
+    assert f"{location}:" in str(exc_info.value)

@@ -1,7 +1,9 @@
 # ATIF Trajectory Import ExecPlan
 
 Status: **implemented and merged in #50** (2026-12-03); owner chose option A for all three
-decisions. Released in 0.6.0.
+decisions. Released in 0.6.0. Amended by #59 (one tool call per agent step), released in
+0.7.0, by #69 (identical exported copies), released in 0.8.0, and by #98 (continued
+trajectories) and #99 (subagents referenced from system steps), not yet released.
 
 ## Purpose and observable outcome
 
@@ -146,3 +148,89 @@ file path relative to the input directory).
 - 2026-12-03: checked on the three real PLE dev trajectories outside the repository: 836 events,
   3 traces, 3 `atif_synthetic_time` warnings; with `--success-threshold 0.3` the trial with reward
   0.379 is a success and the two below are failures; `analyze` writes all artifacts.
+
+## Amendment: one tool call per agent step (`--atif-steps tool-call`)
+
+Added on 2026-12-06 in #59; released in 0.7.0. In ATIF an agent step is one model response,
+which may call several tools. The PLE competition kit records one tool call per agent step
+instead, so the default mapping counted every tool call as a model inference, as in the
+check on the PLE dev trajectories above.
+
+- **An explicit mode, not a guess.** With `--atif-steps tool-call`, an agent step with tool
+  calls becomes its `tool` steps under the root, and an agent step without one (the final
+  reply) becomes the `llm` step. The default keeps the ATIF meaning.
+- **A hint in the default mode.** A trajectory whose `notes` start with the kit's
+  `serve stop condition:` gets an `atif_tool_call_steps` warning that suggests the option.
+  `notes` is only tested for that prefix and never exported.
+
+## Amendment: identical exported copies
+
+Added on 2026-12-08 in #69; released in 0.8.0. Pointing `journeygraph diff` at two PLE kit run folders failed with
+`duplicate_atif_trace`: the kit's `eval/run.py` copies each trial's trajectory to
+`runs/<run>/artifacts/<task>/trajectory.json`, and the directory import reads both files. On
+ten real trials the copies were byte-identical to the originals. Users had to know to pass
+`attempt1/jobs` instead.
+
+- **Identical bytes, imported once.** Before mapping, files below the input directory are
+  grouped by SHA-256 of their bytes. Of a group, the file in a Harbor trial directory
+  (`<trial>/agent/trajectory.json` next to `result.json`) is kept, else the first in path
+  order, and each other file gets an `atif_identical_copy` warning. Keeping the trial file
+  matters: only it carries the outcome, score, and `workflow`, and the copy sorts first.
+- **Still an error:** different files with one `session_id`, and identical files in two trial
+  directories, which could be two trials whose results disagree.
+- **Docs fix in the same change:** the schema still said the trial reward is not kept, which
+  stopped being true when 0.6.0 added `score`.
+- Tests: integration (identical copy kept once from the trial with its score; identical files
+  in two trials stay an error; the earlier duplicate test now uses a different file) and a
+  functional `diff` over two kit-style run folders.
+
+## Amendment: continued trajectories
+
+Added on 2026-12-18 in #98. A check of the importer against RFC 0001 and Harbor's Terminus-2
+agent found that runs split across files lost data. With `linear_history`, Terminus-2 writes
+`trajectory.json` until the first context summarization, then `trajectory.cont-1.json`, and so
+on; each file names the next in `continued_trajectory_ref`, has its own `session_id`
+(`<run>-cont-<n>`), and repeats earlier steps marked `is_copied_context`. The directory import
+read only `trajectory.json`. On a synthetic three-call run, 800 prompt tokens and $0.03 were
+reported as 100 tokens and $0.01, with no warning.
+
+- **Owner's decision (2026-12-18): join the segments**, rather than only warning about them.
+- **One trace per run.** The reader follows the chain from each `trajectory.json`; the agent
+  steps of every segment go under the first file's root, with the first file's `trace_id`.
+  Step ids of later segments are prefixed `cont-<n>.`, and embedded subagents resolve within
+  their own segment, so ids stay unique. Copied context is skipped as before, so nothing is
+  counted twice. Step times and durations run across segment boundaries.
+- **Only file names next to the referencing file.** A reference with a path, to a missing
+  file, or back to a file already read stops the chain with an `atif_continuation_not_followed`
+  warning. The rule keeps a reference inside the run's directory and away from another trial's
+  `trajectory.json`, which the directory import reads as a root of its own.
+- **No `final_metrics` totals for a chain.** The RFC defines them per trajectory, while a
+  writer may count the run so far, so neither summing nor picking a segment is safe. When no
+  agent step carries `metrics`, the root gets no totals and an `atif_continuation_totals`
+  warning. Terminus-2 writes step metrics, so this does not affect it.
+- Tests: unit (segments join one trace with prefixed ids, per-segment subagents, durations
+  across the boundary; no totals for a chain without step metrics; an unusable continuation is
+  a format error), integration (a Terminus-2 style trial with two continuations is one trace
+  with every segment's tokens and the trial outcome; four kinds of unusable reference are
+  warned), and a functional `validate` of a continued trajectory through the CLI.
+
+## Amendment: subagents referenced from system steps
+
+Added on 2026-12-18 in #99, from the same check. RFC 0001 allows an observation on a system
+step since v1.2, for example for subagent delegation, and Terminus-2 records its three
+context-summarization subagents that way, each in its own file (`trajectory_path`). The
+importer read references only in agent steps, so these subagents were dropped without the
+`atif_external_subagent` warning that the schema promises.
+
+- **Every new step is read for references.** Steps other than agent steps still produce no
+  event; their observation is read only for `subagent_trajectory_ref`. A file reference gets
+  the warning; an embedded subagent goes under the root at that step's place in the trace,
+  instead of with the unreferenced subagents after the last agent step. Copied context is
+  skipped, so a continuation does not warn twice about the same subagent.
+- **Agent step timing and keys are unchanged.** A step lasts until the next agent step, as
+  before, and the fallback key `step-i<n>` still counts agent steps only.
+- **Docs only:** an agent step with `llm_call_count` above 1 stays one `llm` step, so `llm`
+  step counts are lower than the number of model calls while tokens and cost are complete.
+- Tests: unit (a system step's embedded and file references, with a copied system step
+  ignored; durations and fallback keys unchanged by a system step) and a functional `validate`
+  through the CLI.

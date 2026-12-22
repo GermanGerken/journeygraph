@@ -2,14 +2,18 @@
 #
 # Input: LangSmith run objects as returned in `items` by client.runs.query(...) or
 # POST /api/v2/runs/query, written one per line. Request at least the selects ID, TRACE_ID,
-# PARENT_RUN_IDS, NAME, RUN_TYPE, STATUS, START_TIME, and END_TIME. Shaped after the LangSmith
+# PARENT_RUN_IDS, NAME, RUN_TYPE, STATUS, START_TIME, and END_TIME, and PROMPT_TOKENS,
+# COMPLETION_TOKENS, and TOTAL_COST for usage (unselected fields are not returned). Leave
+# include_subtree_usage off: with it, parent runs also count their children's usage, which
+# would be counted twice. Shaped after the LangSmith
 # documentation, checked on 2026-11-08:
 # https://docs.langchain.com/langsmith/smith-api/runs/query-runs
 # Not tested against a real LangSmith export. Bulk-export Parquet and the deprecated
 # list_runs shape are not covered.
 #
 # Not read: inputs, outputs, metadata, extra, tags, thread_id, error text. Duration is
-# end_time - start_time, so unfinished runs fail validation. No outcome is mapped.
+# end_time - start_time, so unfinished runs fail validation. INTERRUPTED runs are errors;
+# CANCELLED runs were stopped on purpose and are unset. No outcome is mapped.
 mapping_version = "1"
 
 [fields]
@@ -41,6 +45,10 @@ PARSER = "parser"
 SUCCESS = "ok"
 ERROR = "error"
 PENDING = "unset"
+INTERRUPTED = "error"
+CANCELLED = "unset"
 success = "ok"
 error = "error"
 pending = "unset"
+interrupted = "error"
+cancelled = "unset"

@@ -7,8 +7,9 @@ evaluates declarative thresholds. It reuses the existing analysis payload (schem
 not change ingestion, normalization, identities, or the privacy boundary.
 
 Status: **implemented and merged in #28; released in 0.2.0.** Amended by #51 (cohorts) and
-#52 (evaluation score), released in 0.6.0. Approved by the owner on 2026-11-08 as part of the
-product roadmap.
+#52 (evaluation score), released in 0.6.0, and by #57 (score intervals and score rules),
+released in 0.7.0, and by #80 (duration and cost intervals), released in 0.8.0. Approved by
+the owner on 2026-11-08 as part of the product roadmap.
 
 ## Purpose and observable outcome
 
@@ -196,8 +197,8 @@ moved from 0% to 100%", while the mean reward did not move (0.414 on both sides)
 
 ## Amendment: score intervals and score rules (analysis 1.4, diff 1.3)
 
-Added on 2026-12-06. A mean-score change on a few tasks needs its uncertainty next to it: in the
-three-task harness ablation the mean score moved by +0.0004.
+Added on 2026-12-06 in #57; released in 0.7.0. A mean-score change on a few tasks needs its
+uncertainty next to it: in the three-task harness ablation the mean score moved by +0.0004.
 
 - **Spread in the payload.** `scores` gains `std` (sample standard deviation), so intervals can be
   computed from stored `analysis.json` files, keeping the rule that `diff` compares payloads.
@@ -211,3 +212,31 @@ three-task harness ablation the mean score moved by +0.0004.
   the existing rules: unavailable values fail explicitly.
 - **Not in this change:** a rule on the interval itself (for example "fail only when the whole
   interval is below -0.05"), and bootstrap intervals.
+
+## Amendment: duration and cost intervals (analysis 1.5, diff 1.4)
+
+Added on 2026-12-09 for [#80](https://github.com/GermanGerken/journeygraph/issues/80) in #81 and
+#82; released in 0.8.0. A reader timing sandbox runs found that the first run was about 25%
+slower, and computed a paired interval on duration by hand: +5.45 s (3.4 to 7.5 s) paired, -17.0
+to +28.0 s unpaired. `diff` had intervals only for the mean score.
+
+- **Per-trace values in the payload.** `trace_metrics` holds one value per trace, overall and per
+  cohort, with `std`, so stored `analysis.json` files still compare with intervals. Event-level
+  `metrics` stay as they are.
+- **Wall time is the main duration.** `wall_ms` runs from the earliest event start to the latest
+  event end. It is what a user or a CI budget waits for and stays right when tool calls run in
+  parallel, where summing event durations counts overlaps twice. Work done is kept as
+  `work_ms`, the summed self time of events: a child running inside its parent is subtracted from
+  the parent, so OpenTelemetry spans that wrap their tool spans count once (found by the same
+  reader: a 1000 ms child in a 3000 ms parent summed to 4000), while a parent that only precedes
+  its children keeps its duration. On a reader's test set of 16 traces (4 tool calls one after
+  another or at once, 2 vCPU sandboxes), parallel calls cut wall time by 12% while work grew by
+  11%; event-level p50 read +62%.
+- **Mean with Welch and paired t-intervals**, as for the score, without clipping. A paired ratio
+  (geometric mean of per-cohort ratios, t-interval on logs) reads as a percentage.
+- **Cost intervals need a cost on every trace**, so that the per-trace mean is the reported
+  `mean_cost_per_trace`; cost pairs need complete cohorts on both sides.
+- **Few pairs.** A paired interval over 2 cohorts rests on one degree of freedom; `diff.html` names
+  the cohort count and flags intervals over fewer than 3.
+- **Not in this change:** a median with a bootstrap interval, notable-change kinds and `check`
+  rules on wall time, and per-cohort duration columns in `diff.html`.

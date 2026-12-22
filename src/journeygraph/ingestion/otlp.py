@@ -15,6 +15,10 @@ from journeygraph.ingestion._errors import format_error
 
 _TRACE_ID = re.compile(r"^[0-9A-Fa-f]{32}$")
 _SPAN_ID = re.compile(r"^[0-9A-Fa-f]{16}$")
+# The protobuf JSON mapping writes a double as a JSON number or a string: a decimal number
+# or one of the special values below (the Collector writes NaN and infinities this way).
+_JSON_NUMBER = re.compile(r"-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?")
+_SPECIAL_DOUBLES = {"NaN": float("nan"), "Infinity": float("inf"), "-Infinity": float("-inf")}
 _KIND_NAMES = {
     0: "unspecified",
     1: "internal",
@@ -48,6 +52,7 @@ _GENAI_OPERATION_TYPES = {
     "create_agent": "agent",
     "invoke_agent": "agent",
     "invoke_workflow": "chain",
+    "retrieval": "retriever",
 }
 
 
@@ -73,7 +78,19 @@ def _as_list(value: object, location: str) -> Sequence[object]:
     return value
 
 
+def _optional_list(value: object, location: str) -> Sequence[object]:
+    """A repeated field: absent means empty, as protobuf and its JSON mapping encode it."""
+
+    return () if value is None else _as_list(value, location)
+
+
 def _decode_any_value(value: object, location: str) -> object:
+    # An AnyValue with no variant set is "empty", which OTLP allows; so is a KeyValue whose
+    # value is absent. Variants this importer does not know, such as the Profiling-only
+    # string_value_strindex, are treated as absent too, as the OTLP definition asks of
+    # receivers for other signals.
+    if value is None:
+        return None
     wrapped = _as_object(value, location)
     present = [
         key
@@ -88,11 +105,13 @@ def _decode_any_value(value: object, location: str) -> object:
         )
         if key in wrapped
     ]
-    if len(present) != 1:
+    if not present:
+        return None
+    if len(present) > 1:
         raise format_error(
             "invalid_otlp_attribute",
             location,
-            "AnyValue must contain exactly one recognized value field",
+            "AnyValue must contain at most one value field",
             "encode one official protobuf AnyValue variant",
         )
     key = present[0]
@@ -115,12 +134,17 @@ def _decode_any_value(value: object, location: str) -> object:
                 "encode a signed decimal integer",
             ) from error
     if key == "doubleValue":
+        if isinstance(decoded, str):
+            if decoded in _SPECIAL_DOUBLES:
+                return _SPECIAL_DOUBLES[decoded]
+            if _JSON_NUMBER.fullmatch(decoded) is not None:
+                return float(decoded)
         if isinstance(decoded, bool) or not isinstance(decoded, (int, float)):
             raise format_error(
                 "invalid_otlp_attribute",
                 location,
                 "doubleValue is not numeric",
-                "encode a finite JSON number",
+                'encode a JSON number, a decimal string, or "NaN", "Infinity", or "-Infinity"',
             )
         return decoded
     if key == "stringValue" and not isinstance(decoded, str):
@@ -389,11 +413,13 @@ def request_records(payload: object, prefix: str, records: list[SourceRecord]) -
         resource_attributes = _attributes(
             resource.get("attributes", []), f"{resource_location}.resource.attributes"
         )
-        scope_spans = _as_list(resource_span.get("scopeSpans"), f"{resource_location}.scopeSpans")
+        scope_spans = _optional_list(
+            resource_span.get("scopeSpans"), f"{resource_location}.scopeSpans"
+        )
         for scope_index, raw_scope_span in enumerate(scope_spans):
             scope_location = f"{resource_location}.scopeSpans[{scope_index}]"
             scope_span = _as_object(raw_scope_span, scope_location)
-            spans = _as_list(scope_span.get("spans"), f"{scope_location}.spans")
+            spans = _optional_list(scope_span.get("spans"), f"{scope_location}.spans")
             for span_index, raw_span in enumerate(spans):
                 span_location = f"{scope_location}.spans[{span_index}]"
                 span = _as_object(raw_span, span_location)

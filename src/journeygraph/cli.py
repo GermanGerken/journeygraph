@@ -153,6 +153,7 @@ def _trace_filter(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
 
 
 def _add_analysis_options(parser: argparse.ArgumentParser) -> None:
+    parser.set_defaults(analysis_parser=parser)
     _add_format(parser)
     _add_mapping(parser)
     _add_metadata(parser)
@@ -202,8 +203,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="journeygraph",
         description=(
-            "Local-first graph analytics for recurring paths, loops, failures, and outcomes "
-            "across AI-agent traces and event data."
+            "Compare AI agent runs between versions: what changed in paths, tool calls, "
+            "errors, cost, and outcomes. Local-first graph analytics for agent traces and "
+            "event data."
         ),
         epilog=(
             "Formats: jsonl, csv, parquet, otlp-json, otlp-jsonl, otlp-proto, otlp-proto-file, "
@@ -524,7 +526,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     if getattr(args, "command", None) in {"analyze", "diff", "check"}:
-        args.trace_filter = _trace_filter(parser, args)
+        args.trace_filter = _trace_filter(args.analysis_parser, args)
     try:
         handler = args.handler
         return int(handler(args))

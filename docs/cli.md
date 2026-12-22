@@ -250,7 +250,7 @@ journeygraph diff last-week.jsonl this-week.jsonl --output-dir release-diff
 ```
 
 Both inputs are analyzed with identical options, then compared. The command writes
-`diff.json` (`diff_schema_version: "1.3"`) and a static, escaped `diff.html`, and prints each
+`diff.json` (`diff_schema_version: "1.4"`) and a static, escaped `diff.html`, and prints each
 notable change. The comparison covers outcome rates, success among known outcomes with a 95%
 Newcombe interval for the difference, categories (added, removed, common; trace share, error
 rate, p95 duration, success), transitions, path variants, cohorts, and mean score, cost,
@@ -276,6 +276,43 @@ Two 95% intervals come with the overall mean-score change:
 Each interval is `null` below two values (two scored traces per side, or two paired cohorts) or
 when no value varies. Bounds are clipped to [-1, 1]. Intervals describe sampling uncertainty under
 the usual t-interval assumptions; with a handful of tasks they are wide, which is the point.
+
+Duration and cost get the same intervals, from one value per trace:
+
+- `metrics.trace_wall_ms`: mean wall time per trace, from the first event start to the last event
+  end. Parallel events (for example tool calls that run at once) count once, so this is the time
+  a user or a CI budget waits for.
+- `metrics.trace_work_ms`: mean work done per trace, the summed self time of its events. An
+  event's self time is its duration minus the time its child events (those naming it as
+  `parent_step_id`) run inside it, so an agent span that wraps its tool spans, as in OpenTelemetry
+  traces, is not counted twice, while a planning step that only precedes its children keeps its
+  whole duration. Parallel events each count, so with parallel tool calls work can grow while wall
+  time shrinks.
+- `metrics.mean_cost_per_trace`: mean supplied cost per trace. Its intervals need a cost on every
+  trace; otherwise they are `null`.
+
+Each has `interval` (Welch), `paired_interval` (over the named cohorts on both sides, using each
+cohort's mean), and `paired_ratio`: the typical candidate/baseline ratio (geometric mean of the
+per-cohort ratios, with a paired t-interval on their logarithms), so 1.41 reads as 41% more. These
+bounds are not clipped. `duration_p50_ms` and `duration_p95_ms` stay percentiles over events.
+`diff.html` names the number of cohorts behind each paired interval and flags one over fewer than
+3: with 2 pairs the interval rests on one degree of freedom.
+
+Which interval `diff.html` shows first:
+
+- Duration and cost with cohorts on both sides: the paired ratio, then the change with its paired
+  interval. Per-task costs and durations are often very unequal, and a few expensive tasks can
+  make the t-interval on their differences too narrow; the interval on log ratios is much less
+  affected. When cohorts have fewer than 3 traces (median, on either side), the ratio is labelled
+  "fewer than 3 traces per cohort, can drift for large changes": it is taken over per-cohort
+  means, and the mean of logs of noisy one- or two-run means can drift from the log of the ratio
+  over many runs when the change is large. Compare it with the paired difference that follows.
+- Mean score with cohorts on both sides: the paired interval, then the Welch interval labelled
+  unpaired. When both runs cover the same tasks, the Welch interval counts the spread between
+  tasks as noise, so it is much wider and rarely shows a real change.
+- Without cohorts on both sides: the Welch interval, labelled unpaired.
+
+`diff.json` keeps all three intervals unchanged.
 
 Cohorts group traces by the metadata key `--cohort-key` (default `cohort`), so
 `--cohort-key workflow` compares each task or workflow on its own. For each cohort value the

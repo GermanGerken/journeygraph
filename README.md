@@ -1,7 +1,8 @@
 # JourneyGraph
 
-Local-first graph analytics for recurring paths, loops, failures, and outcomes across
-AI-agent traces and event data.
+Compare AI agent runs between versions: what changed in paths, tool calls, errors, retries,
+cost, and outcomes across thousands of traces. Local-first graph analytics for agent traces
+and event data.
 
 > **JourneyGraph does not collect traces. It analyzes the traces and event exports you already
 > have.** Core analysis runs locally, needs no account or API key, and sends no telemetry.
@@ -373,6 +374,11 @@ Issues and small, evidence-backed changes are welcome. Significant changes to sc
 privacy, stable identities, format compatibility, or architecture need an approved ExecPlan.
 Please read [CONTRIBUTING.md](CONTRIBUTING.md), the [Code of Conduct](CODE_OF_CONDUCT.md), and
 the [Security Policy](SECURITY.md) before submitting material.
+
+New here? Start with [issue #78](https://github.com/GermanGerken/journeygraph/issues/78) and the
+issues labelled
+[`good first issue`](https://github.com/GermanGerken/journeygraph/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22):
+each one is small and names the files to change and the test to add.
 
 ## License
 

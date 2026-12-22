@@ -186,3 +186,31 @@ def test_malformed_collector_proto_files_are_format_errors(
         validate_file(path, input_format="otlp-proto-file")
     assert f"[{code}]" in str(caught.value)
     assert message in str(caught.value)
+
+
+def test_empty_values_and_containers_decode_like_otlp_json(tmp_path: Path) -> None:
+    # Arrange: an empty AnyValue, a KeyValue without a value, a resource without scopes, and a
+    # scope without spans, encoded with the official protobuf library.
+    payload = _single_span(
+        attributes=[
+            {"key": "empty", "value": {}},
+            {"key": "unset"},
+            {"key": "gen_ai.usage.input_tokens", "value": {"intValue": "12"}},
+        ]
+    )
+    payload["resourceSpans"][0]["scopeSpans"].append({"scope": {"name": "idle-scope"}})
+    payload["resourceSpans"].append(
+        {"resource": {"attributes": [{"key": "service.name", "value": {"stringValue": "idle"}}]}}
+    )
+    binary_path = tmp_path / "request.pb"
+    json_path = tmp_path / "request.json"
+    binary_path.write_bytes(_encode(payload))
+    json_path.write_text(json.dumps(payload), encoding="utf-8")
+
+    # Act
+    from_binary = validate_file(binary_path, input_format="otlp-proto")
+    from_json = validate_file(json_path, input_format="otlp-json")
+
+    # Assert
+    assert from_binary.events == from_json.events
+    assert [event.input_tokens for event in from_binary.events] == [12]

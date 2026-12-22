@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from html import escape
 
+from journeygraph.analytics._numbers import format_decimal
 from journeygraph.analytics._payload import as_items, as_mapping
 from journeygraph.reporting._format import format_percent, render_table
 from journeygraph.reporting.serialize import serialize_embedded_analysis
@@ -19,7 +20,7 @@ def _points(value: object) -> str:
 def _number(value: object) -> str:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return "—"
-    return f"{value:,.6g}"
+    return format_decimal(value)
 
 
 def _relative(value: object) -> str:
@@ -35,7 +36,7 @@ def _size(value: object) -> float:
 
 
 def _score_change(delta: object, interval: object) -> str:
-    """Format a mean-score change with its 95% Welch interval when one is available."""
+    """Format a mean-score change with the bounds of ``interval`` when it has them."""
 
     if isinstance(delta, bool) or not isinstance(delta, (int, float)):
         return "—"
@@ -44,6 +45,106 @@ def _score_change(delta: object, interval: object) -> str:
     if isinstance(low, (int, float)) and isinstance(high, (int, float)):
         return f"{delta:+.3f} ({low:+.3f} to {high:+.3f})"
     return f"{delta:+.3f}"
+
+
+# Below this many paired cohorts the t-interval rests on one degree of freedom or none, which a
+# report would otherwise show as confidently as an interval over many pairs.
+MIN_RELIABLE_PAIRS = 3
+
+
+def _paired_label(paired: Mapping[str, object]) -> str:
+    """Name a paired interval by its cohort count, and flag one that rests on too few pairs."""
+
+    pairs = paired.get("pairs")
+    label = f"paired over {pairs} cohorts"
+    if isinstance(pairs, int) and pairs < MIN_RELIABLE_PAIRS:
+        label += ", too few to rely on"
+    return label
+
+
+# Below this many traces per cohort on a side, the ratio of per-cohort means is taken over noisy
+# one- or two-run means: for a large change the mean of their logs can drift from the log of the
+# multi-run ratio (Jensen's inequality). The ratio still leads, since the paired difference of
+# unequal costs fails more often, but the report flags it.
+MIN_RATIO_RUNS = 3
+FEW_RUNS_NOTE = "fewer than 3 traces per cohort, can drift for large changes"
+
+
+def _median(values: list[int]) -> float:
+    ordered = sorted(values)
+    middle = len(ordered) // 2
+    return (
+        float(ordered[middle]) if len(ordered) % 2 else (ordered[middle - 1] + ordered[middle]) / 2
+    )
+
+
+def _few_runs_per_cohort(cohorts: Mapping[str, object]) -> bool:
+    """Whether named cohorts on both sides have fewer than ``MIN_RATIO_RUNS`` traces (median)."""
+
+    sides: tuple[list[int], list[int]] = ([], [])
+    for item in as_items(cohorts.get("items")):
+        if item.get("status") != "common" or item.get("value") is None:
+            continue
+        for side, key in zip(sides, ("baseline", "candidate"), strict=True):
+            count = as_mapping(item.get(key)).get("trace_count")
+            if isinstance(count, int) and not isinstance(count, bool):
+                side.append(count)
+    return any(side and _median(side) < MIN_RATIO_RUNS for side in sides)
+
+
+def _score_note(delta: object, paired: Mapping[str, object], welch: Mapping[str, object]) -> str:
+    """Describe the mean-score change, leading with the paired interval when one exists.
+
+    When both runs cover the same cohorts, pairing removes the spread between cohorts that the
+    unpaired Welch interval counts as noise, so the Welch interval is shown after it, labelled.
+    """
+
+    text = _score_change(delta, {})
+    low, high = welch.get("low"), welch.get("high")
+    welch_text = (
+        f"95% Welch interval, unpaired: {low:+.3f} to {high:+.3f}"
+        if isinstance(low, (int, float)) and isinstance(high, (int, float))
+        else ""
+    )
+    if paired:
+        text += (
+            f"; {_paired_label(paired)}: {_score_change(paired.get('mean_difference'), paired)}"
+            " (95% paired t-interval)"
+        )
+        return f"{text}; {welch_text}" if welch_text else text
+    return f"{text} ({welch_text})" if welch_text else text
+
+
+def _metric_change(values: Mapping[str, object], few_runs: bool = False) -> str:
+    """Format a metric change with its 95% intervals, the best-calibrated one first.
+
+    With a paired ratio (duration and cost over cohorts on both sides) the ratio leads: the paired
+    difference of skewed values such as costs can be too narrow, while the ratio of per-cohort
+    means stays calibrated. With ``few_runs`` (fewer than ``MIN_RATIO_RUNS`` traces per cohort)
+    the ratio is flagged, because it can drift for large changes. Otherwise the paired difference
+    leads, and an unpaired Welch interval is shown only when no paired one exists.
+    """
+
+    delta = values.get("delta")
+    if isinstance(delta, bool) or not isinstance(delta, (int, float)):
+        return "—"
+    paired = as_mapping(values.get("paired_interval"))
+    welch = as_mapping(values.get("interval"))
+    bounds, label = (paired, _paired_label(paired)) if paired else (welch, "Welch, unpaired")
+    low, high = bounds.get("low"), bounds.get("high")
+    change = (
+        f"{format_decimal(delta, True)} ({format_decimal(low, True)} to {format_decimal(high, True)}, {label})"
+        if isinstance(low, (int, float)) and isinstance(high, (int, float))
+        else format_decimal(delta, True)
+    )
+    ratio = as_mapping(values.get("paired_ratio"))
+    middle, ratio_low, ratio_high = ratio.get("ratio"), ratio.get("low"), ratio.get("high")
+    if all(isinstance(value, (int, float)) for value in (middle, ratio_low, ratio_high)):
+        ratio_bounds = f"{ratio_low:.2f} to {ratio_high:.2f}"
+        ratio_label = _paired_label(ratio) + (f", {FEW_RUNS_NOTE}" if few_runs else "")
+        ratio_text = f"ratio {middle:.2f} ({ratio_bounds}, {ratio_label})"
+        return f"{ratio_text}; change {change}"
+    return change
 
 
 def render_diff_html(diff: Mapping[str, object]) -> str:
@@ -112,12 +213,14 @@ def render_diff_html(diff: Mapping[str, object]) -> str:
         )
         for item in variants
     ]
+    few_runs = _few_runs_per_cohort(as_mapping(diff.get("cohorts")))
     metric_rows = [
         (
             name.replace("_", " "),
             _number(as_mapping(values).get("baseline")),
             _number(as_mapping(values).get("candidate")),
             _relative(as_mapping(values).get("relative_delta")),
+            _metric_change(as_mapping(values), few_runs),
         )
         for name, values in as_mapping(diff.get("metrics")).items()
         if name != "present_counts"
@@ -153,17 +256,7 @@ def render_diff_html(diff: Mapping[str, object]) -> str:
     paired = as_mapping(mean_score.get("paired_interval"))
     score_note = (
         '<p class="note">Change in mean score: '
-        + escape(_score_change(mean_score.get("delta"), score_interval))
-        + (" (95% Welch interval in parentheses)" if score_interval else "")
-        + (
-            escape(
-                f"; paired over {paired.get('pairs')} cohorts: "
-                + _score_change(paired.get("mean_difference"), paired)
-                + " (95% paired t-interval)"
-            )
-            if paired
-            else ""
-        )
+        + escape(_score_note(mean_score.get("delta"), paired, score_interval))
         + ".</p>"
         if isinstance(mean_score.get("delta"), (int, float))
         else ""
@@ -215,7 +308,7 @@ def render_diff_html(diff: Mapping[str, object]) -> str:
   <section id="categories"><h2>Operation categories</h2>{render_table(("Category", "Status", "Baseline traces", "Candidate traces", "Baseline errors", "Candidate errors", "Baseline success", "Candidate success"), category_rows, "No categories available.")}</section>
   <section id="variants"><h2>Path variants</h2>{render_table(("Variant", "Status", "Baseline share", "Candidate share", "Change"), variant_rows, "No path variants available.")}</section>
   <section id="cohorts"><h2>Cohorts</h2><p class="note">{cohort_note}</p>{render_table(("Value", "Status", "Baseline traces", "Candidate traces", "Baseline success", "Candidate success", "Baseline mean score", "Candidate mean score", "Score change (95% interval)", "Baseline events per trace", "Candidate events per trace", "Baseline cost per trace", "Candidate cost per trace", "Cost change"), cohort_rows, "No cohorts available.")}</section>
-  <section id="metrics"><h2>Metrics</h2>{render_table(("Metric", "Baseline", "Candidate", "Relative change"), metric_rows, "No metrics available.")}</section>
+  <section id="metrics"><h2>Metrics</h2><p class="note">Trace wall ms is the time from the first event start to the last event end of a trace; trace work ms is the summed self time of its events (an event's duration minus the time its child events run inside it), which counts parallel events each time. Paired intervals over fewer than 3 cohorts are flagged: they rest on one degree of freedom. Duration p50 and p95 are over events. Changes show 95% intervals. For duration and cost over cohorts on both sides, the ratio of per-cohort means comes first: the paired difference of very unequal costs can be too narrow. With fewer than 3 traces per cohort (median) the ratio is flagged: a ratio of one- or two-run means can drift from the ratio over many runs when the change is large. Otherwise the interval is paired over cohorts on both sides when available, else an unpaired Welch interval, which counts the spread between tasks as noise.</p>{render_table(("Metric", "Baseline", "Candidate", "Relative change", "Change (95% interval)"), metric_rows, "No metrics available.")}</section>
   <script type="application/json" id="journeygraph-diff">{embedded}</script>
   <footer>Generated locally by JourneyGraph. No trace data was transmitted.</footer>
 </main>

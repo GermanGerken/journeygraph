@@ -105,6 +105,33 @@ def test_langsmith_runs_map_to_canonical_events() -> None:
         assert forbidden not in serialized
 
 
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("INTERRUPTED", "error"),
+        ("CANCELLED", "unset"),
+        ("interrupted", "error"),
+        ("cancelled", "unset"),
+    ],
+)
+def test_langsmith_interrupted_and_cancelled_runs_map_to_canonical_statuses(
+    tmp_path: Path, source: str, expected: str
+) -> None:
+    # Arrange
+    rows = (FIXTURES / "langsmith_runs.jsonl").read_text(encoding="utf-8").splitlines()
+    second = json.loads(rows[1])
+    second["status"] = source
+    path = tmp_path / "runs.jsonl"
+    path.write_text("\n".join([rows[0], json.dumps(second), *rows[2:]]) + "\n", encoding="utf-8")
+
+    # Act
+    dataset = validate_file(path, mapping=load_preset("langsmith-runs"))
+
+    # Assert
+    events = {event.step_id: event for event in dataset.events}
+    assert events[second["id"]].status == expected
+
+
 def test_unfinished_langsmith_run_is_a_located_error(tmp_path: Path) -> None:
     rows = (FIXTURES / "langsmith_runs.jsonl").read_text(encoding="utf-8").splitlines()
     first = json.loads(rows[0])

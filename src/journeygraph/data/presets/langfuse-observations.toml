@@ -6,8 +6,10 @@
 # Not tested against a real Langfuse export. CSV and Parquet layouts are not covered.
 #
 # Not read: session_id, user_id, input, output, metadata. Duration is end_time - start_time
-# because the unit of `latency` depends on when the integration was created. total_cost is
-# 0 when Langfuse recorded no cost. No outcome is mapped, so traces are `unknown`.
+# because the unit of `latency` depends on when the integration was created. EVENT
+# observations have no end time in Langfuse, so their duration is 0; any other observation
+# without end_time is a validation error. total_cost is 0 when Langfuse recorded no cost.
+# No outcome is mapped, so traces are `unknown`.
 mapping_version = "1"
 
 [fields]
@@ -28,6 +30,7 @@ unit = "utc_naive"
 [duration]
 start = "start_time"
 end = "end_time"
+instant_types = ["EVENT"]
 
 [values.operation_type]
 SPAN = "span"

@@ -6,7 +6,8 @@ CSV, or Parquet file, describes its fields without printing their values, and wr
 field mapping (see [field-mapping.md](field-mapping.md)) for the user to review.
 
 Status: **implemented and merged in #33; released in 0.3.0.** Approved by the owner on
-2026-11-08 with the proposed defaults.
+2026-11-08 with the proposed defaults. Amended by #58 (the `score` suggestion), released in
+0.7.0.
 
 ## Purpose and observable outcome
 
@@ -139,3 +140,14 @@ bucket-edge, report, and draft tests raised it to 770 of 929 (82.9%).
 
 Follow-ups: streaming readers so `--sample` also bounds memory, and vendor presets that start
 from an inspected draft.
+
+## Amendment: the `score` suggestion
+
+Added on 2026-12-06 in #58; released in 0.7.0. The `score` field (0.6.0) holds an evaluation
+score from 0 to 1, but `inspect` did not suggest it.
+
+- A numeric column whose sampled values all lie from 0 to 1 gets the `unit_interval` hint.
+- Such a column named like `score`, `reward`, or `grade` is suggested for `score`, and the
+  draft mapping includes it. The name alone is not enough: a `reward` column with values
+  outside 0 to 1 is not suggested.
+- Values are still never printed; the hint is computed from the sample like the other hints.

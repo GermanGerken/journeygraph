@@ -6,8 +6,9 @@ writing a mapping. It ships packaged, reviewed [field mappings](field-mapping.md
 name, plus one small mapping extension that Langfuse timestamps require. It adds no vendor
 code path: presets are ordinary mapping documents applied by the existing mapper.
 
-Status: **implemented and merged in #34; released in 0.3.0.** Approved by the owner on
-2026-11-08 with the proposed defaults.
+Status: **implemented and merged in #34; released in 0.3.0.** Amended by #92 (Langfuse
+`EVENT` durations), released in 0.8.1. Approved by the owner on 2026-11-08 with the proposed
+defaults.
 
 ## Purpose and observable outcome
 
@@ -86,7 +87,7 @@ a mixed file cannot be silently misread. Duration pairs use the same unit.
 | `step_id` | `id` | |
 | `parent_step_id` | `parent_observation_id` | empty string means root, as in canonical input |
 | `timestamp` | `start_time` | `utc_naive` |
-| `duration_ms` | `end_time - start_time` | `latency` is not used because its unit depends on the integration date; a null `end_time` is a validation error naming the path |
+| `duration_ms` | `end_time - start_time` | `latency` is not used because its unit depends on the integration date; an `EVENT` without `end_time` gets duration 0 (`instant_types`); any other null `end_time` is a validation error naming the path |
 | `operation_type` | `type` | value map: `GENERATION` → `llm`, `EVENT` → `internal`, other documented types lowercased to the canonical type of the same name |
 | `component` | `name` | |
 | `status` | `level` | `ERROR` → `error`; `DEBUG`, `DEFAULT`, `WARNING` → `ok` |
@@ -179,6 +180,13 @@ as ignored fields; several are also on the permanent denylist.
 - **Empty model names are kept.** Langfuse writes `""` for a missing `provided_model_name`, and
   the mapping copies it into `model` metadata as an empty string, exactly as canonical input
   would; filtering empty metadata would be a general semantic change outside this plan.
+
+- **EVENT observations have duration 0 (2026-12-18, #92; released in 0.8.1).** Langfuse's ingestion schema gives
+  `event-create` no `endTime`, so every `EVENT` row of a real export has `end_time: null` and
+  the preset rejected the whole file. `[duration] instant_types = ["EVENT"]` sets those rows to
+  0, which is exact for a point in time. A missing end on any other type stays an error:
+  its duration is unknown, not zero, and the canonical schema cannot express unknown yet. The
+  synthetic fixture now carries `end_time: null` for its `EVENT` row, as Langfuse writes it.
 
 ## Outcomes and retrospective
 

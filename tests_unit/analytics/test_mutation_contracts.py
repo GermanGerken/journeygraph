@@ -369,6 +369,7 @@ def test_analysis_matches_packaged_schema_and_public_key_contract() -> None:
         "path_variants",
         "sequence_patterns",
         "filters",
+        "trace_metrics",
     }
     assert set(_mapping(analysis["config"])) == {"cohort_key"}
     assert set(_mapping(analysis["totals"])) == {
@@ -477,6 +478,7 @@ def test_analysis_matches_packaged_schema_and_public_key_contract() -> None:
         "outcome_rates",
         "metrics",
         "scores",
+        "trace_metrics",
     }
     metrics = _mapping(analysis["metrics"])
     assert set(metrics) == {

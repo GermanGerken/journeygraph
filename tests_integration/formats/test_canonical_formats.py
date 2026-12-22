@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 
 from journeygraph.api import analyze_file, validate_file, write_analysis
-from journeygraph.exceptions import FormatError, OutputConflictError
+from journeygraph.exceptions import FormatError, OutputConflictError, ValidationError
 from journeygraph.ingestion import read_records
 
 
@@ -361,3 +361,174 @@ def test_jsonl_decode_failures_are_format_errors(
     # Act / Assert
     with pytest.raises(FormatError, match=expected_code):
         validate_file(input_path, input_format="jsonl")
+
+
+_CSV_HEADER = (
+    "schema_version,trace_id,step_id,timestamp,operation_type,duration_ms,status,component\n"
+)
+
+
+def _csv_row(step: str, component: str = "start") -> str:
+    return f"1.0,t,{step},2026-01-01T00:00:00Z,request,1,ok,{component}\n"
+
+
+@pytest.mark.parametrize("bad_component", ['"search', '"search"ing'])
+def test_csv_quoting_errors_name_their_row_instead_of_swallowing_rows(
+    tmp_path: Path, bad_component: str
+) -> None:
+    # Arrange: before strict parsing, an unclosed quote read the rest of the file into one cell.
+    input_path = tmp_path / "quoting.csv"
+    input_path.write_text(
+        _CSV_HEADER + _csv_row("s1") + _csv_row("s2", bad_component) + _csv_row("s3"),
+        encoding="utf-8",
+    )
+
+    # Act / Assert
+    with pytest.raises(FormatError, match=r"\[malformed_csv\] row 3: "):
+        validate_file(input_path, input_format="csv")
+
+
+@pytest.mark.parametrize("canonical", [True, False])
+def test_csv_skips_blank_rows_and_numbers_rows_as_a_spreadsheet_does(
+    tmp_path: Path, canonical: bool
+) -> None:
+    # Arrange: rows 2 and 3 are blank, row 5 spans two lines, and row 7 holds only empty
+    # cells, as spreadsheet exports write them.
+    input_path = tmp_path / "spreadsheet.csv"
+    input_path.write_text(
+        _CSV_HEADER
+        + "\n"
+        + ",,,,,,,\n"
+        + _csv_row("s1")
+        + _csv_row("s2", '"two\nlines"')
+        + _csv_row("s3")
+        + ",,,,,,,,,,\n",
+        encoding="utf-8",
+    )
+
+    # Act
+    records = read_records(input_path, "csv", canonical=canonical)
+
+    # Assert
+    assert [record.location for record in records] == ["row 4", "row 5", "row 6"]
+    assert [record.data["step_id"] for record in records] == ["s1", "s2", "s3"]
+    assert records[1].data["component"] == "two\nlines"
+
+
+def test_a_short_csv_row_leaves_its_last_columns_empty(tmp_path: Path) -> None:
+    # Arrange
+    input_path = tmp_path / "short.csv"
+    input_path.write_text(
+        _CSV_HEADER + "1.0,t,s1,2026-01-01T00:00:00Z,request,1,ok\n", encoding="utf-8"
+    )
+
+    # Act
+    records = read_records(input_path, "csv")
+
+    # Assert
+    assert records[0].data["component"] is None
+
+
+def _sparse_metadata_records() -> list[dict[str, object]]:
+    """Records whose steps carry different metadata keys, as exported by most tracers."""
+
+    records = _canonical_records()
+    records[0]["metadata"] = {"service": "edge"}
+    records[1]["metadata"] = {"cohort": "canary", "environment": "integration"}
+    return records
+
+
+@pytest.mark.parametrize("input_format", ["csv", "parquet"])
+def test_metadata_keys_a_row_lacks_read_like_absent_json_keys(
+    tmp_path: Path, input_format: str
+) -> None:
+    # Arrange: a CSV header and an Arrow struct give every row every key, so a row that lacks
+    # one holds an empty cell or a null field.
+    records = _sparse_metadata_records()
+    jsonl_path = tmp_path / "journey.jsonl"
+    other_path = tmp_path / f"journey.{input_format}"
+    _write_jsonl(jsonl_path, records)
+    if input_format == "csv":
+        _write_csv(other_path, records)
+    else:
+        pyarrow = pytest.importorskip("pyarrow", reason="Parquet support is optional")
+        parquet = pytest.importorskip("pyarrow.parquet", reason="Parquet support is optional")
+        parquet.write_table(pyarrow.Table.from_pylist(records), other_path)
+
+    # Act
+    jsonl_dataset = validate_file(jsonl_path, input_format="jsonl")
+    other_dataset = validate_file(other_path, input_format=input_format)
+
+    # Assert
+    assert [dict(event.metadata) for event in other_dataset.events] == [
+        {"service": "edge"},
+        {"cohort": "canary", "environment": "integration"},
+    ]
+    assert _dataset_meaning(other_dataset) == _dataset_meaning(jsonl_dataset)
+
+
+def test_real_parquet_float32_values_read_as_their_shortest_decimal(tmp_path: Path) -> None:
+    # Arrange: widening a float32 directly would read 0.1 as 0.10000000149011612.
+    pyarrow = pytest.importorskip("pyarrow", reason="Parquet support is optional")
+    parquet = pytest.importorskip("pyarrow.parquet", reason="Parquet support is optional")
+    records = _canonical_records()
+    for record in records:
+        record.update(duration_ms=0.1, cost_usd=0.0123, score=0.85, input_tokens=None)
+        record["metadata"] = {"cohort": "canary"}
+    table = pyarrow.Table.from_pylist(records)
+    for name in ("duration_ms", "cost_usd", "score"):
+        index = table.schema.get_field_index(name)
+        table = table.set_column(index, name, table.column(index).cast(pyarrow.float32()))
+    raw = pyarrow.table(
+        {
+            "flat": pyarrow.array([0.1, None], pyarrow.float32()),
+            "nested": pyarrow.array(
+                [{"values": [0.7, None]}, None],
+                pyarrow.struct([("values", pyarrow.large_list(pyarrow.float32()))]),
+            ),
+        }
+    )
+    path = tmp_path / "float32.parquet"
+    raw_path = tmp_path / "raw.parquet"
+    parquet.write_table(table, path)
+    parquet.write_table(raw, raw_path)
+
+    # Act
+    dataset = validate_file(path, input_format="parquet")
+    rows = [record.data for record in read_records(raw_path, "parquet", canonical=False)]
+
+    # Assert
+    event = dataset.events[0]
+    assert (str(event.duration_ms), str(event.cost_usd), str(event.score)) == (
+        "0.1",
+        "0.0123",
+        "0.85",
+    )
+    assert rows == [
+        {"flat": 0.1, "nested": {"values": [0.7, None]}},
+        {"flat": None, "nested": None},
+    ]
+
+
+def test_real_parquet_non_finite_float32_values_are_still_rejected(tmp_path: Path) -> None:
+    # Arrange
+    pyarrow = pytest.importorskip("pyarrow", reason="Parquet support is optional")
+    parquet = pytest.importorskip("pyarrow.parquet", reason="Parquet support is optional")
+    records = _canonical_records()
+    table = pyarrow.Table.from_pylist(records)
+    index = table.schema.get_field_index("duration_ms")
+    table = table.set_column(
+        index,
+        "duration_ms",
+        pyarrow.array([float("nan"), float("inf")], pyarrow.float32()),
+    )
+    path = tmp_path / "non-finite.parquet"
+    parquet.write_table(table, path)
+
+    # Act / Assert
+    with pytest.raises(ValidationError) as caught:
+        validate_file(path, input_format="parquet")
+    assert [issue.location for issue in caught.value.issues] == [
+        "row 1.duration_ms",
+        "row 2.duration_ms",
+    ]

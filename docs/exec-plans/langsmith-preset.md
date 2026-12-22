@@ -4,7 +4,8 @@ This short living plan completes the vendor item of Stage 4: a packaged, experim
 `langsmith-runs` preset next to the Langfuse and Phoenix presets
 ([vendor-presets.md](vendor-presets.md)), and the one mapping extension it needs.
 
-Status: **implemented and merged in #36; released in 0.3.0.** The owner asked on 2026-11-08
+Status: **implemented and merged in #36; released in 0.3.0.** Amended by #93 (`INTERRUPTED`
+and `CANCELLED` statuses), released in 0.8.1. The owner asked on 2026-11-08
 to complete Stage 4 before preparing 0.3.0, which this plan records as approval.
 
 ## Sources (checked 2026-11-08)
@@ -45,7 +46,7 @@ timestamps in its example.
 | `duration_ms` | `end_time - start_time` | an unfinished run is a validation error naming the paths |
 | `operation_type` | `run_type` | lowercased canonical types; `PARSER` kept as `parser` with the unknown-type warning |
 | `component` | `name` | |
-| `status` | `status` | `SUCCESS` → `ok`, `ERROR` → `error`, `PENDING` → `unset`; lowercase spellings mapped the same |
+| `status` | `status` | `SUCCESS` → `ok`, `ERROR` → `error`, `PENDING` → `unset`, `INTERRUPTED` → `error`, `CANCELLED` → `unset`; lowercase spellings mapped the same |
 | `input_tokens`, `output_tokens` | `prompt_tokens`, `completion_tokens` | |
 | `cost_usd` | `total_cost` | |
 | `outcome` | not mapped | |
@@ -76,6 +77,13 @@ synthetic run-object fixture with a root, nested children, an `ERROR` run, `PEND
   and its per-run token and cost fields do not double-count child usage.
 - **Generic array index, not a LangSmith special case.** Taking the last ancestor is a path
   feature any mapping can use.
+
+- **Map `INTERRUPTED` and `CANCELLED` (2026-12-18, #93; released in 0.8.1).** The documented `query.RunStatus` enum
+  now also lists `INTERRUPTED` and `CANCELLED`; unmapped, either value failed the whole file
+  with `invalid_status`. An interrupted run stopped on its own and is a technical `error`; a
+  cancelled run was stopped on purpose and is `unset`, so cancellations do not raise the
+  error rate. The owner chose this split. The docs now also name the usage selects and warn
+  that `include_subtree_usage` would double-count child usage.
 
 ## Outcomes and retrospective
 
