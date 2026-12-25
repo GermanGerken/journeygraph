@@ -8,6 +8,15 @@ changes may occur in minor versions, but they must be called out with migration 
 
 ## Unreleased
 
+### Fixed
+
+- `compare` finds the common tasks of two jobs that name the same dataset differently. Harbor names
+  a dataset after its folder or its registry entry, and records none for a task that was run on its
+  own, so a local run and a registry run of one benchmark ended with "no task has a trial that
+  counts in both jobs". When each job ran one dataset and the names differ, tasks are now matched by
+  name, and a warning gives both names. The JSON has them in `tasks.dataset_names`, and its
+  `compare_schema_version` is `1.1`.
+
 ## [0.9.0] - 2026-12-22
 
 ### Added

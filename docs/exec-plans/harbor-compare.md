@@ -62,8 +62,9 @@ times, and the exception, also for agents without ATIF and for trials that broke
 - Every trial directory is read or named. Harbor writes `config.json` when a trial starts and
   `result.json` when it ends, so a trial with only the first is reported as unfinished. Damaged
   results are counted, and a trial `id` that repeats, as in a copied job, counts once.
-- Tasks are matched by (`source`, `task_name`). Tasks on one side only are listed and left out. A
-  different `task_checksum` on the two sides is a warning: the task itself changed.
+- Tasks are matched by (`source`, `task_name`), or by `task_name` with a warning when each side has
+  one `source` and they differ. Tasks on one side only are listed and left out. A different
+  `task_checksum` on the two sides is a warning: the task itself changed.
 - More than one agent or model in a side is an error that lists them; `--agent` and `--model`
   select one. A side with a single one stays as it is, whatever its name, and a name that neither
   side has is an error. A model may be given without its provider.
@@ -136,7 +137,7 @@ first `changed` raised false reports for tokens from 5% to 15%.
 ### Output
 
 - Terminal, plain ASCII. Exit code 0 for any verdict: `compare` informs, `check` gates.
-- `--json FILE` for scripts, with its own `compare_schema_version: "1.0"`.
+- `--json FILE` for scripts, with its own `compare_schema_version` (`"1.1"` since 2026-12-25).
 - `--markdown FILE` with the same table, for a job summary or a pull request.
 - The path view stays in `diff`; when both sides have trajectories, `compare` prints the exact
   `diff` command.
@@ -218,6 +219,13 @@ inside one job, equivalence margins, a packaged GitHub Action.
   because it listed every task whose success moved, which is the noise that `compare` had just
   named; and `diff` does not say when an agent calls the same tool more often, although `diff.json`
   has the counts.
+- 2026-12-25: `compare` run on public DeepSWE jobs made with Pier, a fork of Harbor. A separate
+  script gives the same averages and changes. Discovery: `source` is the folder name for a local
+  dataset, the registry name for a registry one, and empty for a task run on its own, so two jobs
+  over the same 113 tasks had no common task. Decided: when each side has one `source` and they
+  differ, tasks are matched by name, with a warning that gives both names. A side with several
+  datasets is still matched by dataset and name. `compare_schema_version` is `1.1` for the new field
+  `tasks.dataset_names`.
 
 ## Outcome
 

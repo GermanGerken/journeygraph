@@ -18,7 +18,12 @@ _Cli = Callable[..., CommandResult]
 
 
 def _write_job(
-    job: Path, version: str, cost_factor: float = 1.0, broken: int = 0, trajectories: bool = False
+    job: Path,
+    version: str,
+    cost_factor: float = 1.0,
+    broken: int = 0,
+    trajectories: bool = False,
+    dataset: str = "demo",
 ) -> Path:
     """Three attempts at twelve tasks; the first attempt at the first ``broken`` tasks failed."""
 
@@ -33,7 +38,7 @@ def _write_job(
                 "id": f"{job.name}-{name}",
                 "trial_name": name,
                 "task_name": f"demo/task-{task:02d}",
-                "source": "demo",
+                "source": dataset,
                 "agent_info": {
                     "name": "my-agent",
                     "version": version,
@@ -128,6 +133,25 @@ def test_a_job_compared_with_itself_has_no_change_and_a_warning(cli: _Cli, jobs:
     assert "36 trials with the same id in both jobs" in result.stdout
 
 
+def test_a_dataset_with_another_name_in_each_job_is_compared_with_a_warning(
+    cli: _Cli, tmp_path: Path
+) -> None:
+    # Arrange: the same tasks, once from a local folder and once from a registry.
+    _write_job(tmp_path / "old", "1.4", dataset="tasks")
+    _write_job(tmp_path / "new", "1.5", dataset="lab/demo")
+
+    # Act
+    result = cli("compare", "old", "new", cwd=tmp_path)
+
+    # Assert
+    result.assert_exit(0)
+    assert "12 common tasks" in result.stdout
+    assert (
+        "Warning: the dataset is called tasks in the baseline and is called lab/demo"
+        in result.stdout
+    )
+
+
 def test_json_and_markdown_are_written_and_protected(cli: _Cli, jobs: Path) -> None:
     # Arrange
     outputs = ("--json", "out/compare.json", "--markdown", "out/compare.md")
@@ -141,7 +165,7 @@ def test_json_and_markdown_are_written_and_protected(cli: _Cli, jobs: Path) -> N
 
     # Assert
     first.assert_exit(0)
-    assert payload["compare_schema_version"] == "1.0"
+    assert payload["compare_schema_version"] == "1.1"
     assert payload["candidate"]["not_counted"] == {"EnvironmentStartTimeoutError": 4}
     assert {metric["name"]: metric["verdict"] for metric in payload["metrics"]} == {
         "reward": "can't tell",

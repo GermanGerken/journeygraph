@@ -53,12 +53,12 @@ def _side(name: str, **fields: object) -> dict[str, object]:
 
 def _payload(*metrics: dict[str, object], **fields: object) -> dict[str, object]:
     return {
-        "compare_schema_version": "1.0",
+        "compare_schema_version": "1.1",
         "tool_version": "0",
         "reward": {"key": "reward", "binary": True},
         "baseline": _side("old"),
         "candidate": _side("new"),
-        "tasks": {"common": 12, "left_out": [], "changed": []},
+        "tasks": {"common": 12, "dataset_names": None, "left_out": [], "changed": []},
         "shared_trials": 0,
         "metrics": list(metrics),
         "warnings": [],
@@ -210,7 +210,7 @@ def test_trials_that_do_not_count_are_reported_per_side() -> None:
 def test_tasks_left_out_and_changed_tasks_are_named_up_to_five() -> None:
     # Arrange
     names = [{"source": None, "task": f"t{index}"} for index in range(7)]
-    tasks = {"common": 1, "left_out": names, "changed": names[:1]}
+    tasks = {"common": 1, "dataset_names": None, "left_out": names, "changed": names[:1]}
 
     # Act
     text = _text(tasks=tasks)
@@ -221,6 +221,23 @@ def test_tasks_left_out_and_changed_tasks_are_named_up_to_five() -> None:
         "more)." in text
     )
     assert "Warning: 1 common task with different content in the two jobs (t0)." in text
+
+
+def test_tasks_matched_by_name_alone_are_a_warning_with_both_dataset_names() -> None:
+    # Arrange
+    def tasks(baseline: str | None, candidate: str | None) -> dict[str, object]:
+        names = {"baseline": baseline, "candidate": candidate}
+        return {"common": 12, "dataset_names": names, "left_out": [], "changed": []}
+
+    # Act / Assert
+    assert (
+        "Warning: the dataset is called folder in the baseline and is called registry/bench in the "
+        "candidate, so tasks were matched by name alone. Check that both jobs ran the same dataset."
+    ) in _text(_metric("reward"), tasks=tasks("folder", "registry/bench"))
+    assert "the dataset has no name in the baseline and is called folder in the candidate" in _text(
+        _metric("reward"), tasks=tasks(None, "folder")
+    )
+    assert "matched by name" not in _text(_metric("reward"))
 
 
 def test_an_average_that_disagrees_with_the_typical_task_is_explained() -> None:
@@ -298,7 +315,12 @@ def test_names_from_the_files_cannot_control_the_terminal_or_form_markup() -> No
         _metric("reward"),
         reward={"key": name, "binary": False},
         candidate=side,
-        tasks={"common": 1, "left_out": [{"source": None, "task": name}], "changed": []},
+        tasks={
+            "common": 1,
+            "dataset_names": {"baseline": name, "candidate": "bench"},
+            "left_out": [{"source": None, "task": name}],
+            "changed": [],
+        },
     )
 
     # Act

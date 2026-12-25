@@ -21,7 +21,7 @@ from journeygraph.analytics.verdict import (
     compare_metrics,
 )
 
-COMPARE_SCHEMA_VERSION = "1.0"
+COMPARE_SCHEMA_VERSION = "1.1"
 _PRECISION = 12
 _NS_PER_SECOND = 1_000_000_000
 
@@ -61,10 +61,26 @@ _Key = tuple[str, str]
 _Tasks = Mapping[_Key, Sequence[TrialLike]]
 
 
-def _by_task(trials: Sequence[TrialLike]) -> dict[_Key, list[TrialLike]]:
+def _dataset_names(
+    baseline: Sequence[TrialLike], candidate: Sequence[TrialLike]
+) -> dict[str, str | None] | None:
+    """Both dataset names, when each job ran one dataset and the names differ.
+
+    Harbor names a dataset after its folder or its registry entry, and gives a task that was run on
+    its own no dataset, so the same tasks can come under different names.
+    """
+
+    before, after = ({trial.source for trial in trials} for trials in (baseline, candidate))
+    if before == after or len(before) != 1 or len(after) != 1:
+        return None
+    return {"baseline": before.pop(), "candidate": after.pop()}
+
+
+def _by_task(trials: Sequence[TrialLike], *, by_name: bool) -> dict[_Key, list[TrialLike]]:
     grouped: dict[_Key, list[TrialLike]] = {}
     for trial in trials:
-        grouped.setdefault((trial.source or "", trial.task), []).append(trial)
+        source = "" if by_name else trial.source or ""
+        grouped.setdefault((source, trial.task), []).append(trial)
     return grouped
 
 
@@ -114,7 +130,9 @@ def compare_trials(
     ``reward_key`` names the reward that is the result; without one, there is no reward metric.
     """
 
-    all_tasks = (_by_task(baseline), _by_task(candidate))
+    dataset_names = _dataset_names(baseline, candidate)
+    by_name = dataset_names is not None
+    all_tasks = (_by_task(baseline, by_name=by_name), _by_task(candidate, by_name=by_name))
     counted = (_counted(all_tasks[0]), _counted(all_tasks[1]))
     common = sorted(counted[0].keys() & counted[1].keys())
     left_out = sorted((all_tasks[0].keys() | all_tasks[1].keys()) - set(common))
@@ -159,6 +177,8 @@ def compare_trials(
         "candidate": _side(candidate, counted[1], common),
         "tasks": {
             "common": len(common),
+            # Not null when the tasks were matched by name alone.
+            "dataset_names": dataset_names,
             "left_out": [
                 _task(key)
                 | {

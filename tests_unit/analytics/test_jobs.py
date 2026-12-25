@@ -98,11 +98,44 @@ def test_tasks_are_matched_by_dataset_and_name_and_the_others_are_listed() -> No
         return {"trials": trials, "counted": counted}
 
     assert tasks["common"] == 1
+    assert tasks["dataset_names"] is None
     assert tasks["left_out"] == [
         {"source": "bench", "task": "a", "baseline": side(1, 1), "candidate": side(0, 0)},
         {"source": "bench", "task": "c", "baseline": side(1, 0), "candidate": side(2, 2)},
         {"source": "other", "task": "a", "baseline": side(0, 0), "candidate": side(1, 1)},
     ]
+
+
+@pytest.mark.parametrize("name", ["registry/bench", None])
+def test_one_dataset_with_two_names_is_matched_by_task_name(name: str | None) -> None:
+    # Arrange: Harbor named the dataset after its folder in one job, and otherwise in the other.
+    baseline = [_Trial("a", source="folder"), _Trial("b", source="folder")]
+    candidate = [_Trial("a", source=name), _Trial("c", source=name)]
+
+    # Act
+    tasks = as_mapping(_compare(baseline, candidate)["tasks"])
+    swapped = as_mapping(_compare(candidate, baseline)["tasks"])
+
+    # Assert
+    assert tasks["common"] == swapped["common"] == 1
+    assert [(task["source"], task["task"]) for task in as_items(tasks["left_out"])] == [
+        (None, "b"),
+        (None, "c"),
+    ]
+    assert tasks["dataset_names"] == {"baseline": "folder", "candidate": name}
+    assert swapped["dataset_names"] == {"baseline": name, "candidate": "folder"}
+
+
+def test_a_task_name_in_several_datasets_is_not_matched_by_name() -> None:
+    # Arrange: the candidate has two tasks "a", and nothing says which one the baseline ran.
+    baseline = [_Trial("a", source="folder")]
+    candidate = [_Trial("a", source="one"), _Trial("a", source="two")]
+
+    # Act
+    tasks = as_mapping(_compare(baseline, candidate)["tasks"])
+
+    # Assert
+    assert (tasks["common"], tasks["dataset_names"]) == (0, None)
 
 
 def test_a_task_whose_content_differs_is_named() -> None:
