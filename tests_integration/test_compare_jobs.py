@@ -69,11 +69,16 @@ def test_the_payload_describes_both_jobs(tmp_path: Path) -> None:
     payload: Mapping[str, Any] = compare_jobs(old, new)
 
     # Assert
-    assert payload["compare_schema_version"] == "1.0"
+    assert payload["compare_schema_version"] == "1.1"
     assert _side(payload, "baseline") == ("old", "agent-x", ["1.0"], "lab/m-1", 12)
     assert _side(payload, "candidate") == ("new", "agent-x", ["2.0", "2.1"], "lab/m-1", 13)
     assert (payload["baseline"]["trajectories"], payload["candidate"]["trajectories"]) == (0, 1)
-    assert payload["tasks"] == {"common": 12, "left_out": [], "changed": []}
+    assert payload["tasks"] == {
+        "common": 12,
+        "dataset_names": None,
+        "left_out": [],
+        "changed": [],
+    }
     assert [metric["name"] for metric in payload["metrics"]] == [
         "reward",
         "cost_usd",
@@ -143,10 +148,25 @@ def test_different_rewards_need_a_choice(tmp_path: Path) -> None:
         compare_jobs(old, new)
 
 
+def test_a_local_dataset_and_a_task_run_on_its_own_are_compared(tmp_path: Path) -> None:
+    # Arrange: Harbor names a local dataset after its folder and records none for a single task.
+    old = _job(tmp_path / "old", 2, source="tasks")
+    new = _job(tmp_path / "new", 1, source=None)
+
+    # Act
+    payload: Mapping[str, Any] = compare_jobs(old, new)
+
+    # Assert
+    assert payload["tasks"]["common"] == 1
+    assert payload["tasks"]["dataset_names"] == {"baseline": "tasks", "candidate": None}
+
+
 def test_jobs_without_a_common_counted_task_are_an_error(tmp_path: Path) -> None:
-    # Arrange: the same tasks from another dataset, and a job in which every trial broke.
+    # Arrange: other tasks from another dataset, and a job in which every trial broke.
     old = _job(tmp_path / "old", 2)
-    other = _job(tmp_path / "other", 3, source="bench-2")
+    other = tmp_path / "other"
+    for index in range(3):
+        _trial(other, f"other-task-{index}__1", source="bench-2")
     broken = _job(
         tmp_path / "broken",
         2,

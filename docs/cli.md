@@ -289,8 +289,11 @@ The mean in a job's own `result.json` can be lower. Harbor before 0.26.0 counted
 reward as 0; later versions leave it out, as `compare` does. That mean is also taken over trials,
 while `compare` gives every task the same weight.
 
-**Which tasks count.** Tasks are matched by dataset and name. Tasks without a trial that counts on
-both sides are left out and named. A common task whose checksum differs is kept with a warning.
+**Which tasks count.** Tasks are matched by dataset and name. Harbor names a dataset after its
+folder or its registry entry, and records none for a task that was run on its own, so one dataset
+can have two names. When each job ran one dataset and the names differ, tasks are matched by name
+alone, and a warning gives both names. Tasks without a trial that counts on both sides are left out
+and named. A common task whose checksum differs is kept with a warning.
 
 **Metrics.**
 
@@ -322,12 +325,13 @@ assumed. The verdicts are about these tasks: they do not say what caused a chang
 does on others.
 
 **Output.** The exit code is `0` for every verdict; use [`check`](#check) to fail a build. `--json`
-writes the comparison with `compare_schema_version: "1.0"`, including the p-values and every task
-that was left out. `--markdown` writes the same table and notes, for example for a CI job summary.
-Existing files need `--force`. When both jobs have trajectories, the last lines give the
-[`diff`](#diff) command that shows which steps changed. It compares all tasks together: with
-`--cohort-key workflow`, `diff` would also list each task whose success moved, which with a few
-attempts per task is mostly noise.
+writes the comparison with `compare_schema_version: "1.1"`, including the p-values and every task
+that was left out. Its `tasks.dataset_names` is `null`, or holds both names when tasks were matched
+by name alone; the listed tasks then have no `source`. `--markdown` writes the same table and notes,
+for example for a CI job summary. Existing files need `--force`. When both jobs have trajectories,
+the last lines give the [`diff`](#diff) command that shows which steps changed. It compares all
+tasks together: with `--cohort-key workflow`, `diff` would also list each task whose success moved,
+which with a few attempts per task is mostly noise.
 
 Names of tasks, datasets, agents, models, and exception types come from the job files and appear in
 the output. Exception messages, tracebacks, prompts, and agent output are not used.

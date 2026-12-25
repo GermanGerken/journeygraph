@@ -271,6 +271,22 @@ def _reach_note(payload: _Payload, quote: _Quote) -> str | None:
     )
 
 
+def _dataset_note(payload: _Payload, quote: _Quote) -> str | None:
+    """That the tasks were matched by name, because the jobs name their datasets differently."""
+
+    names = as_mapping(as_mapping(payload["tasks"])["dataset_names"])
+    if not names:
+        return None
+    before, after = (
+        "has no name" if names[side] is None else f"is called {quote(str(names[side]))}"
+        for side in _SIDES
+    )
+    return (
+        f"Warning: the dataset {before} in the baseline and {after} in the candidate, so tasks "
+        "were matched by name alone. Check that both jobs ran the same dataset."
+    )
+
+
 def _notes(payload: _Payload, quote: _Quote) -> list[str]:
     tasks = as_mapping(payload["tasks"])
     left_out, changed = as_items(tasks["left_out"]), as_items(tasks["changed"])
@@ -287,6 +303,7 @@ def _notes(payload: _Payload, quote: _Quote) -> list[str]:
         *_average_notes(payload, quote),
         _spread_note(payload),
         _reach_note(payload, quote),
+        _dataset_note(payload, quote),
     ]
     if changed:
         notes.append(
