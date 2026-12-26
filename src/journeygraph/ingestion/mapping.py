@@ -607,6 +607,6 @@ def ignored_fields_warning(count: int) -> Issue:
         "warning",
         "unmapped_source_fields_ignored",
         "input",
-        f"{count} distinct source field path(s) were not mapped and were ignored.",
+        f"{count} distinct source field path(s) were not mapped and were ignored",
         "map a path explicitly if the field is needed; ignored fields never reach outputs",
     )

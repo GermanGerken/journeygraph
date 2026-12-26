@@ -16,6 +16,9 @@ changes may occur in minor versions, but they must be called out with migration 
   counts in both jobs". When each job ran one dataset and the names differ, tasks are now matched by
   name, and a warning gives both names. The JSON has them in `tasks.dataset_names`, and its
   `compare_schema_version` is `1.1`.
+- Validation messages now read the same way: messages and hints are lowercase without a final
+  full stop, and `Issue.format` adds the full stop before `Fix:`, so no message ends with a
+  double full stop.
 
 ## [0.9.0] - 2026-12-22
 

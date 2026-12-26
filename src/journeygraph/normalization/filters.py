@@ -81,8 +81,8 @@ def filter_dataset(dataset: NormalizedDataset, trace_filter: TraceFilter) -> Nor
                     "error",
                     "empty_time_window",
                     "--since/--until",
-                    "The time window is empty because since is not before until.",
-                    "Choose a since timestamp earlier than until.",
+                    "the time window is empty because since is not before until",
+                    "choose a since timestamp earlier than until",
                 ),
             )
         )
@@ -109,8 +109,8 @@ def filter_dataset(dataset: NormalizedDataset, trace_filter: TraceFilter) -> Nor
                     "error",
                     "filter_excluded_all_traces",
                     "trace filters",
-                    f"The filters excluded all {len(dataset.traces)} accepted trace(s).",
-                    "Widen --outcome, --since, or --until.",
+                    f"the filters excluded all {len(dataset.traces)} accepted trace(s)",
+                    "widen --outcome, --since, or --until",
                 ),
             )
         )

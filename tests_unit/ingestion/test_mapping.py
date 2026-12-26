@@ -345,6 +345,11 @@ def test_ignored_fields_warning_names_only_a_count() -> None:
     assert warning.severity == "warning"
     assert warning.code == "unmapped_source_fields_ignored"
     assert "3 distinct" in warning.message
+    assert warning.format() == (
+        "[unmapped_source_fields_ignored] input: 3 distinct source field path(s) "
+        "were not mapped and were ignored. Fix: map a path explicitly if the "
+        "field is needed; ignored fields never reach outputs"
+    )
 
 
 @pytest.mark.parametrize(
