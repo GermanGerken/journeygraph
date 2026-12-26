@@ -47,7 +47,7 @@ class Issue:
     def format(self) -> str:
         """Format the issue without echoing an input value."""
 
-        return f"[{self.code}] {self.location}: {self.message} Fix: {self.hint}"
+        return f"[{self.code}] {self.location}: {self.message}. Fix: {self.hint}"
 
     def to_dict(self) -> dict[str, str]:
         """Return the public JSON representation."""
