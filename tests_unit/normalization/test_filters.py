@@ -85,10 +85,22 @@ def test_time_window_is_half_open_on_the_first_event() -> None:
 
 
 def test_filters_that_exclude_everything_or_invert_the_window_are_errors() -> None:
-    with pytest.raises(ValidationError, match="filter_excluded_all_traces"):
+    with pytest.raises(ValidationError) as excluded:
         filter_dataset(_dataset(), TraceFilter(outcomes=("handoff",)))
-    with pytest.raises(ValidationError, match="empty_time_window"):
+    assert str(excluded.value) == (
+        "validation failed with 1 error(s)
+"
+        "[filter_excluded_all_traces] trace filters: the filters excluded all "
+        "3 accepted trace(s). Fix: widen --outcome, --since, or --until"
+    )
+    with pytest.raises(ValidationError) as empty_window:
         filter_dataset(_dataset(), TraceFilter(since=BASE, until=BASE))
+    assert str(empty_window.value) == (
+        "validation failed with 1 error(s)
+"
+        "[empty_time_window] --since/--until: the time window is empty because "
+        "since is not before until. Fix: choose a since timestamp earlier than until"
+    )
 
 
 def test_parse_outcomes_accepts_commas_repeats_and_case() -> None:
