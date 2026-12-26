@@ -97,7 +97,7 @@ def test_issue_and_decimal_helpers_match_public_contract() -> None:
     payload = issue.to_dict()
 
     # Assert
-    assert formatted == "[bad_field] line 2.x: x is invalid Fix: provide x"
+    assert formatted == "[bad_field] line 2.x: x is invalid. Fix: provide x"
     assert payload == {
         "severity": "error",
         "code": "bad_field",
