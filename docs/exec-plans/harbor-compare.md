@@ -2,7 +2,8 @@
 
 Status: **implemented and merged** in #105 (import fix), #106 (job reader), #107 (statistics), #108
 (command), #110 (fixes from the check on public jobs), and #109 (README and example). Released in
-0.9.0. The owner approved the plan and the four rules below on 2026-12-22.
+0.9.0. Amended by #113 (jobs that name the same dataset differently), released in 0.9.1. The owner
+approved the plan and the four rules below on 2026-12-22.
 
 ## Purpose and observable outcome
 

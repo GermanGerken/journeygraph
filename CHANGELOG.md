@@ -8,6 +8,8 @@ changes may occur in minor versions, but they must be called out with migration 
 
 ## Unreleased
 
+## [0.9.1] - 2026-12-26
+
 ### Fixed
 
 - `compare` finds the common tasks of two jobs that name the same dataset differently. Harbor names
