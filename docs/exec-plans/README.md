@@ -29,4 +29,4 @@ status line says where the work stands.
 | [`otlp-protobuf.md`](otlp-protobuf.md) | Binary OTLP protobuf input through a standard-library decoder | #36 | 0.3.0 |
 | [`genai-model-neutral-component.md`](genai-model-neutral-component.md) | One model-neutral component for GenAI inference spans | #47 | 0.5.0 |
 | [`atif-import.md`](atif-import.md) | The `atif` input for Harbor agent trajectories; amended for one tool call per agent step (#59), identical exported copies (#69), continued trajectories (#98), subagents referenced from system steps (#99), and graded trials with exceptions (#105) | #50 | 0.6.0; tool-call steps 0.7.0; identical copies 0.8.0; continued trajectories and system-step subagents 0.8.2; graded trials with exceptions 0.9.0 |
-| [`harbor-compare.md`](harbor-compare.md) | `journeygraph compare`: a verdict per metric for two Harbor jobs, and a runnable example | #105 to #110 | 0.9.0 |
+| [`harbor-compare.md`](harbor-compare.md) | `journeygraph compare`: a verdict per metric for two Harbor jobs, and a runnable example; amended for jobs that name the same dataset differently (#113) | #105 to #110 | 0.9.0; dataset names 0.9.1 |
