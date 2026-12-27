@@ -8,7 +8,7 @@ changes may occur in minor versions, but they must be called out with migration 
 
 ## Unreleased
 
-## [0.9.1] - 2026-12-26
+## [0.9.1] - 2026-12-27
 
 ### Fixed
 
